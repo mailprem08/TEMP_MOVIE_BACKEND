@@ -78,7 +78,7 @@ async function details() {
 }
 
 async function manage() {
-  let movies={}, mappings={}, protectedReads=false, allowPublicTestHeaders=false, currentMovie=null, currentMap=null, busy=false;
+  let movies={}, mappings={}, protectedReads=false, allowPublicTestHeaders=false, currentMovie=null, currentMap=null, busy=false, nextIds={}, existingSeries=null;
   const request=(p,opts)=>api('/api/admin'+p,{...opts,admin:true});
   const btn = (text,cls='btn',click) => { const b=node('button',cls,text); b.type='button'; b.onclick=click; return b; };
   const field = (label,key,value,opts={}) => {
@@ -88,39 +88,42 @@ async function manage() {
     input.value=value??''; if(opts.required)input.required=true; if(opts.readOnly)input.readOnly=true; if(opts.type==='number'){input.min=opts.min??0;input.step='1';} wrap.append(input); return wrap;
   };
   function composeVideoId() {
-    if(currentMovie) return currentMovie;
     const number=$('mid').value.trim();
     const ep=$('episode').value.trim();
     if(!/^\d+$/.test(number)) return '';
     if($('mediaType').value==='movie') return 'MV-'+number;
-    return /^\d+$/.test(ep) && Number(ep)>0 ? 'SE-'+number+'EP'+ep.padStart(2,'0') : '';
+    if(!/^\d{1,10}$/.test(ep) || Number(ep)===0) return '';
+    // Keep the original spelling for unchanged legacy episode numbers.
+    if(currentMovie && Number(currentMovie.split('EP')[1])===Number(ep)) return currentMovie;
+    return 'SE-'+number+'EP'+String(Number(ep)).padStart(2,'0');
   }
   function updateIdFields() {
     const series=$('mediaType').value==='series';
+    const base=currentMovie ? currentMovie.split('EP')[0] : existingSeries || nextIds[series?'series':'movie'] || '';
+    $('mid').value=base.slice(3);
+    $('mid').readOnly=true;
     $('idPrefix').textContent=series?'SE-':'MV-';
-    $('idLabel').textContent=series?'Series ID':'Movie ID';
+    $('idLabel').textContent=series?'Series ID (Auto)':'Movie ID (Auto)';
     $('episodeField').hidden=!series;
     $('episode').required=series;
     $('episode').disabled=!series;
-    $('idPreview').textContent='Video ID: '+(composeVideoId() || (series?'SE-…EP…':'MV-…'));
+    $('episode').readOnly=false;
+    $('idPreview').textContent='Video ID: '+(composeVideoId() || (series?'SE-'+($('mid').value||'…')+'EP…':'MV-…'));
   }
-  const movieSelect = id => {
-    currentMovie=id; const m=movies[id]||{sources:[]};
-    $('movieFormTitle').textContent=id?'Edit '+id:'New movie / episode';
+  const movieSelect = (id, seriesBase=null) => {
+    currentMovie=id; existingSeries=seriesBase; const m=movies[id]||{sources:[]};
+    $('movieFormTitle').textContent=id?'Edit '+id:seriesBase?'New episode for '+seriesBase:'New movie / series';
     const series=/^SE-(\d+)EP(\d+)$/.exec(m.id||'');
-    const film=/^MV-(\d+)$/.exec(m.id||'');
-    $('mediaType').value=series?'series':'movie';
-    $('mediaType').disabled=!!id;
-    $('mid').value=series?.[1]||film?.[1]||'';
-    $('mid').readOnly=!!id;
+    $('mediaType').value=series||seriesBase?'series':'movie';
+    $('mediaType').disabled=!!id||!!seriesBase;
     $('episode').value=series?.[2]||'';
-    $('episode').readOnly=!!id;
     updateIdFields();
     $('mtitle').value=m.title||'';$('myear').value=m.year||'';$('mposter').value=m.poster||'';$('mdesc').value=m.description||'';
     $('sources').replaceChildren();
     // Keep saved source order. Priority is editable independently of source ID.
     m.sources.forEach(addSource);
     $('deleteMovie').hidden=!id;
+    $('addEpisode').hidden=!series;
     if(!m.sources.length)addSource();
     renumberSources();markMovies();
   };
@@ -148,8 +151,7 @@ async function manage() {
     controls.append(up,down,btn('Remove','btn danger',()=>{card.remove();renumberSources();}));
     head.append(node('strong','source-number','Source '+idx),controls);
     const grid=node('div','form-grid');
-    const baseTypes=['hls','dFile','dash'];
-    // Do not discard any existing legacy embed entry when editing a saved item.
+    const baseTypes=['hls','dFile','dash','embed'];
     const existing=source.serverType||source.type||'hls';
     const types=field('Type','serverType',existing,{select:baseTypes,required:true});
     const select=types.querySelector('select');
@@ -161,18 +163,21 @@ async function manage() {
       field('Source ID (Auto)','sourceId',idx,{type:'number',min:1,required:true,readOnly:true}),
       field('Priority','Priority',source.Priority??source.priority??nextPriority,{type:'number',min:0,required:true}),
       serverLabel,types,
-      field('Source URL','masterUrl',source.masterUrl||source.src||'',{type:'url'}),
-      field('IdentityKey','IdentityKey',source.IdentityKey||''),
-      field('Embed URL (legacy, not playable)','embedUrl',source.embedUrl||'',{type:'url'})
+      field('Source URL','masterUrl',source.masterUrl||source.embedUrl||source.src||'',{type:'url'}),
+      field('IdentityKey','IdentityKey',source.IdentityKey||'')
     );
     const check=node('label','inline');const box=node('input');box.type='checkbox';box.dataset.key='isScrapable';box.checked=!!source.isScrapable;check.append(box,node('span','','Live scraper'));grid.append(check);
     function updateTypes(value) {
       const choices=[...baseTypes];
-      if(box.checked)choices.push('hls/dFile','hls/dash','dFile/dash','hls/dFile/dash');
-      if(existing.split('/').includes('embed'))choices.push('embed');
+      if(box.checked){
+        for(let mask=1;mask<(1<<baseTypes.length);mask++){
+          const combination=baseTypes.filter((_,index)=>mask&(1<<index));
+          if(combination.length>1)choices.push(combination.join('/'));
+        }
+      }
       if(box.checked && existing.includes('/') && !choices.includes(existing))choices.push(existing);
       select.replaceChildren();
-      choices.forEach(v=>{const o=node('option','',v==='embed'?'embed (legacy)':v);o.value=v;select.append(o);});
+      choices.forEach(v=>{const o=node('option','',v);o.value=v;select.append(o);});
       select.value=choices.includes(value)?value:'hls';
     }
     updateTypes(existing);box.addEventListener('change',()=>updateTypes(select.value));
@@ -193,7 +198,7 @@ async function manage() {
     markMovies();markMaps();
   }
   async function reload(){
-    const [m,s]=await Promise.all([request('/movies'),request('/mappings')]);movies=m.data;mappings=s.data;protectedReads=s.protectedReads;allowPublicTestHeaders=s.allowPublicTestHeaders;renderLists();
+    const [m,s]=await Promise.all([request('/movies'),request('/mappings')]);movies=m.data;nextIds=m.nextIds;mappings=s.data;protectedReads=s.protectedReads;allowPublicTestHeaders=s.allowPublicTestHeaders;renderLists();
   }
   const refreshText = r => 'JSON saved.\n'+r.map(x=>x.service+': '+(x.ok?'refreshed':x.message)).join('\n');
   async function run(message,work){
@@ -207,14 +212,18 @@ async function manage() {
   $('logout').onclick=()=>{location.reload();};
   $('moviesTab').onclick=()=>{$('moviesPanel').hidden=false;$('mappingPanel').hidden=true;$('moviesTab').classList.add('active');$('mappingsTab').classList.remove('active');};
   $('mappingsTab').onclick=()=>{$('moviesPanel').hidden=true;$('mappingPanel').hidden=false;$('moviesTab').classList.remove('active');$('mappingsTab').classList.add('active');};
-  $('mediaType').addEventListener('change',updateIdFields);$('mid').addEventListener('input',updateIdFields);$('episode').addEventListener('input',updateIdFields);
-  $('newMovie').onclick=()=>movieSelect(null);$('newMapping').onclick=()=>mapSelect(null);$('addSource').onclick=()=>addSource();$('addHeader').onclick=()=>addHeader();
+  $('mediaType').addEventListener('change',updateIdFields);$('episode').addEventListener('input',updateIdFields);
+  $('newMovie').onclick=()=>movieSelect(null);$('addEpisode').onclick=()=>{if(currentMovie?.startsWith('SE-'))movieSelect(null,currentMovie.split('EP')[0]);};$('newMapping').onclick=()=>mapSelect(null);$('addSource').onclick=()=>addSource();$('addHeader').onclick=()=>addHeader();
   $('movieForm').onsubmit=e=>{
     e.preventDefault();const id=composeVideoId();
-    if(!id){status('Enter a valid movie/series ID and episode number.','error');return;}
-    if(!currentMovie&&movies[id]&&!confirm('Replace existing movie '+id+'?'))return;
-    const sources=[...$('sources').children].map(card=>{const s={...card._source};card.querySelectorAll('[data-key]').forEach(x=>s[x.dataset.key]=x.type==='checkbox'?x.checked:x.type==='number'?Number(x.value):x.value.trim());return s;});
-    run('Saving movie…',async()=>{await request('/movies/'+encodeURIComponent(id),{method:'PUT',body:JSON.stringify({title:$('mtitle').value,year:$('myear').value,poster:$('mposter').value,description:$('mdesc').value,sources})});await reload();movieSelect(id);status('Movie saved successfully.','success');});
+    if(!id){status('Enter a valid episode number if creating a series.','error');return;}
+    const sources=[...$('sources').children].map(card=>{const s={...card._source,embedUrl:''};card.querySelectorAll('[data-key]').forEach(x=>s[x.dataset.key]=x.type==='checkbox'?x.checked:x.type==='number'?Number(x.value):x.value.trim());return s;});
+    run('Saving movie…',async()=>{
+      const body={mediaType:$('mediaType').value,episode:$('episode').value,title:$('mtitle').value,year:$('myear').value,poster:$('mposter').value,description:$('mdesc').value,sources};
+      if(existingSeries)body.seriesBase=existingSeries;
+      const r=await request(currentMovie?'/movies/'+encodeURIComponent(currentMovie):'/movies',{method:currentMovie?'PUT':'POST',body:JSON.stringify(body)});
+      await reload();movieSelect(r.data.id);status('Saved '+r.data.id+' successfully.','success');
+    });
   };
   $('deleteMovie').onclick=()=>{const id=currentMovie;if(!id||!confirm('Delete '+id+'?'))return;run('Deleting movie…',async()=>{await request('/movies/'+encodeURIComponent(id),{method:'DELETE'});await reload();movieSelect(null);status('Movie deleted.','success');});};
   $('mappingForm').onsubmit=e=>{

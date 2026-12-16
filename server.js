@@ -4,6 +4,7 @@ const { timingSafeEqual } = require('node:crypto');
 const express = require('express');
 const cors = require('cors');
 const { createStore } = require('./src/store');
+const { nextId, episodeId, conflictingEpisode } = require('./src/mediaIds');
 const { createIntegrations } = require('./src/integrations');
 const { invalid, movieId, validMovie, mappingId, validMapping, failedServers } = require('./src/validation');
 
@@ -72,16 +73,65 @@ function createApp(options = {}) {
 
   const admin = express.Router();
   admin.use(readAuth(env.ADMIN_TOKEN,true));
-  admin.get('/movies', wrap(async (_req,res) => res.json({ success:true,data:await store.read('movies') })));
+  admin.get('/movies', wrap(async (_req,res) => {
+    const data = await store.read('movies');
+    const counters = await store.read('counters');
+    res.json({ success:true,data,nextIds:{movie:nextId(data,counters,'movie'),series:nextId(data,counters,'series')} });
+  }));
+  // Allocate IDs under the serialized movies write queue, not in the browser.
+  admin.post('/movies', wrap(async (req,res) => {
+    const { mediaType, episode, seriesBase } = req.body || {};
+    if (!['movie','series'].includes(mediaType)) throw invalid('Choose movie or series');
+    if (seriesBase != null && mediaType !== 'series') throw invalid('Invalid series selection');
+    const item = await store.change('movies', async data => {
+      const counters = await store.read('counters');
+      let base;
+      if (seriesBase != null) {
+        base = String(seriesBase).toUpperCase();
+        if (!/^SE-\d+$/.test(base) || !Object.keys(data).some(id => id.startsWith(base+'EP'))) throw invalid('Series not found',404);
+      } else {
+        base = nextId(data,counters,mediaType);
+      }
+      const id = mediaType === 'series' ? episodeId(base,episode) : movieId(base);
+      if (conflictingEpisode(data,id)) throw invalid('This episode already exists',409);
+      const created = validMovie(id,req.body);
+      // Persist the high-water mark so deleted IDs are never allocated again.
+      if (seriesBase == null) await store.change('counters', marks => {
+        marks[mediaType] = BigInt(base.slice(3)).toString();
+      });
+      data[id] = created;
+      return created;
+    });
+    res.status(201).json({ success:true,data:item });
+  }));
   admin.put('/movies/:id', wrap(async (req,res) => {
     const id = movieId(req.params.id);
-    const item = validMovie(id, req.body);
-    await store.change('movies', data => { data[id] = item; });
+    const item = await store.change('movies', data => {
+      if (!Object.hasOwn(data,id)) throw invalid('Movie not found; use POST to create',404);
+      let target = id;
+      const series = /^(SE-\d+)EP(\d+)$/.exec(id);
+      if (series && req.body?.episode != null) {
+        const candidate = episodeId(series[1],req.body.episode);
+        // Preserve existing URL spelling when the episode number is unchanged.
+        if (BigInt(series[2]) !== BigInt(candidate.split('EP')[1])) target = candidate;
+      }
+      if (conflictingEpisode(data,target,id)) throw invalid('This episode already exists',409);
+      const updated = validMovie(target,req.body);
+      if (target !== id) delete data[id];
+      data[target] = updated;
+      return updated;
+    });
     res.json({ success:true,data:item });
   }));
   admin.delete('/movies/:id', wrap(async (req,res) => {
     const id = movieId(req.params.id);
-    await store.change('movies', data => { if (!Object.hasOwn(data,id)) throw invalid('Movie not found',404); delete data[id]; });
+    await store.change('movies', async data => {
+      if (!Object.hasOwn(data,id)) throw invalid('Movie not found',404);
+      await store.change('counters', marks => {
+        for (const type of ['movie','series']) marks[type] = (BigInt(nextId(data,marks,type).slice(3))-1n).toString();
+      });
+      delete data[id];
+    });
     res.json({ success:true });
   }));
   admin.get('/mappings', wrap(async (_req,res) => res.json({ success:true,data:await store.read('mappings'),protectedReads:!!env.INTERNAL_API_TOKEN,allowPublicTestHeaders })));

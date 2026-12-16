@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto');
 // One instance, atomic replace of each JSON file and serialized mutations.
 function createStore(directory, seedDirectory) {
   const dir = path.resolve(directory);
-  const files = { movies: 'movies.json', mappings: 'sourceMapping.json' };
+  const files = { movies: 'movies.json', mappings: 'sourceMapping.json', counters: 'idCounters.json' };
   const ready = (async () => {
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
     for (const file of Object.values(files)) {

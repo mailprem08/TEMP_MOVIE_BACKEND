@@ -37,8 +37,10 @@ function validMovie(id, data) {
     const types = String(s.serverType ?? s.type ?? '').split('/').map(t => typeMap[t.trim().toLowerCase()]);
     if (types.some(t => !t) || (!isScrapable && types.length !== 1) || !types.length) throw invalid('Invalid source type');
     const IdentityKey = text(s.IdentityKey ?? '', 'IdentityKey', 200, isScrapable);
-    const masterUrl = url(s.masterUrl ?? s.src ?? '', 'Source URL', !isScrapable && types[0] !== 'embed');
-    const embedUrl = url(s.embedUrl ?? '', 'Embed URL', !isScrapable && types[0] === 'embed' && !masterUrl);
+    // All source types use the same input and masterUrl field. Accept old
+    // embedUrl-only records/API clients as a fallback for embed sources.
+    const masterUrl = url(s.masterUrl || s.src || (types.includes('embed') ? s.embedUrl : '') || '', 'Source URL', !isScrapable);
+    const embedUrl = '';
     return {
       // Preserve optional source data supplied by the original fixture.
       ...s, sourceId, mediaId: id, Priority, serverType: types.join('/'), isScrapable, IdentityKey,
