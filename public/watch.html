@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-site-name="__SITE_NAME__">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vanta • Watch</title>
+<title>__SITE_NAME__ • Watch</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Instrument+Sans:wght@400;500;600&display=swap">
@@ -212,6 +212,9 @@ input::placeholder{color:#5f5570}
 .wake-panel{position:absolute;inset:0;z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;background:radial-gradient(60% 70% at 50% 40%,#2b1f45,#0c0812);text-align:center}
 .wake-wheel{height:50px;width:50px;border:3px solid #ffffff25;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}.wake-panel strong{font:700 clamp(20px,4vw,34px)/1.15 var(--display)}.wake-panel p{margin:0;max-width:480px;color:var(--muted)}.wake-elapsed{font-variant-numeric:tabular-nums;font-size:14px;color:var(--accent)}
 .watch-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}.watch-caption{margin:0;color:var(--muted);font-size:13px}.watch-keys{max-width:100%}.watch-keys dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 24px}.watch-keys dl div{border-bottom:1px solid var(--line)}.now{gap:15px;flex-wrap:wrap}.btn:disabled{opacity:.45;cursor:not-allowed}
+.player.native-controls .ui,.player.native-controls .flash{display:none!important}
+.player.native-controls.idle{cursor:default}
+.player.native-controls video{cursor:default}
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/shaka-player@4.12.8/dist/shaka-player.compiled.js"></script>
@@ -249,7 +252,7 @@ input::placeholder{color:#5f5570}
 </svg>
 
 <header class="top">
-  <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>Vanta</a>
+  <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>__SITE_NAME__</a>
   <nav class="watch-nav"><a href="/" id="backMovie">← Movies</a><a href="/manage">Manage</a></nav>
 </header>
 
@@ -311,7 +314,7 @@ input::placeholder{color:#5f5570}
       <h2 id="mediaTitle">Nothing loaded</h2>
       <div class="chips" id="chips"></div>
     </div>
-    <div class="watch-actions"><button class="btn" id="shareBtn" type="button"><svg><use href="#i-link"/></svg>Share link</button><button class="btn" id="switchBtn" type="button" disabled>Next server</button><button class="btn primary" id="downloadBtn" type="button" disabled><svg><use href="#i-dl"/></svg>Download</button></div>
+    <div class="watch-actions"><button class="btn" id="shareBtn" type="button"><svg><use href="#i-link"/></svg>Share link</button><button class="btn" id="nativeBtn" type="button" aria-pressed="false">Native controls</button><button class="btn" id="switchBtn" type="button" disabled>Next server</button><button class="btn primary" id="downloadBtn" type="button" disabled><svg><use href="#i-dl"/></svg>Download</button></div>
   </section>
 
   <div class="cols">
@@ -374,6 +377,7 @@ input::placeholder{color:#5f5570}
 <dialog class="sheet" id="sheet" aria-labelledby="sheetTitle"></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script type="module">
+const SITE_NAME = document.documentElement.dataset.siteName || "Vanta";
 const M_util = (() => {
 const sleep = (ms, signal) => new Promise((res, rej) => {
   const t = setTimeout(res, ms);
@@ -996,7 +1000,9 @@ class Player {
     this.hideT = null; this.clickT = null; this.dragging = false; this.title = "";
     this.fit = false;
     this.v.volume = store.get("volume", 1); this.v.muted = store.get("muted", false);
-    this.speed = store.get("speed", 1);
+    this.speed = 1;
+    this.v.defaultPlaybackRate = 1; this.v.playbackRate = 1;
+    if ("preservesPitch" in this.v) this.v.preservesPitch = true;
     this.root.classList.add("empty-on");
     this.bind();
     this.syncVolume(); this.syncPlay(); this.syncSpeed();
@@ -1013,6 +1019,7 @@ class Player {
   busy(on) { $("spinner").hidden = !on; }
   reset() {
     this.setAdapter(null); this.v.pause(); this.v.removeAttribute("src"); this.v.load();
+    this.speed=1; this.v.defaultPlaybackRate=1; this.v.playbackRate=1; this.syncSpeed();
     this.clearError(); this.busy(false); this.closeMenu(); this.showEmpty(true); this.setTitle("");
     $("liveBadge").hidden = true; this.paint();
   }
@@ -1036,10 +1043,10 @@ class Player {
     const { start, end } = this.range();
     if (end <= start) return;
     const target = Math.max(start, Math.min(end, t));
-    // fastSeek asks the browser to seek with low latency (slightly approximate);
-    // fall back to exact currentTime where the API is unavailable.
-    if (typeof this.v.fastSeek === "function") this.v.fastSeek(target);
-    else this.v.currentTime = target;
+    // Use the browser's exact seek. Avoid approximate keyframe jumps and
+    // multiple competing seek operations during scrubbing.
+    if (!Number.isFinite(target) || Math.abs(this.v.currentTime-target)<0.02) return;
+    this.v.currentTime = target;
   }
   skip(d) { this.seekTo(this.v.currentTime + d); this.flash(d < 0 ? "back" : "fwd", `${Math.abs(d)} s`); }
   flash(name, text = "") {
@@ -1053,7 +1060,7 @@ class Player {
   }
   setVolume(x) { this.v.volume = Math.max(0, Math.min(1, x)); this.v.muted = this.v.volume === 0; this.flash(this.v.muted ? "mute" : "vol", `${Math.round(this.v.volume * 100)}%`); }
   toggleMute() { this.v.muted = !this.v.muted; if (!this.v.muted && this.v.volume === 0) this.v.volume = .5; }
-  setSpeed(s) { this.speed = s; this.v.playbackRate = s; store.set("speed", s); this.syncSpeed(); }
+  setSpeed(s) { this.speed = s; this.v.defaultPlaybackRate = s; this.v.playbackRate = s; this.syncSpeed(); }
   stepSpeed(dir) { const i = SPEEDS.indexOf(this.speed); const n = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (i < 0 ? 3 : i) + dir))]; this.setSpeed(n); this.flash("play", `${n}×`); }
   async fullscreen() {
     try {
@@ -1090,6 +1097,7 @@ class Player {
   // ---------- painting ----------
   paint() {
     const v = this.v, { start, end } = this.range(), dur = end - start;
+    if (this.dragging) return;
     const pos = dur > 0 ? (v.currentTime - start) / dur : 0;
     const p = Math.max(0, Math.min(1, pos)) * 100;
     $("playedBar").style.width = p + "%"; $("thumb").style.left = p + "%";
@@ -1112,7 +1120,7 @@ class Player {
     $("volume").value = lvl; $("volume").style.setProperty("--v", lvl * 100 + "%");
     store.set("volume", v.volume || store.get("volume", 1)); store.set("muted", v.muted);
   }
-  syncSpeed() { this.v.playbackRate = this.speed; $("speedBtn").textContent = `${this.speed}×`; }
+  syncSpeed() { this.speed = this.v.playbackRate; $("speedBtn").textContent = `${Number(this.speed.toFixed(2))}×`; }
   wake() {
     this.root.classList.remove("idle"); clearTimeout(this.hideT);
     if (!this.v.paused && !this.menuOpen && !this.dragging) this.hideT = setTimeout(() => this.root.classList.add("idle"), 2600);
@@ -1120,7 +1128,7 @@ class Player {
   mediaSession() {
     if (!("mediaSession" in navigator)) return;
     try {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: this.title || "Vanta" });
+      navigator.mediaSession.metadata = new MediaMetadata({ title: this.title || SITE_NAME });
       const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch {} };
       h("play", () => this.v.play()); h("pause", () => this.v.pause());
       h("seekbackward", () => this.skip(-10)); h("seekforward", () => this.skip(10));
@@ -1183,8 +1191,8 @@ class Player {
     ["timeupdate", "progress", "durationchange", "seeked", "loadedmetadata"].forEach(e => v.addEventListener(e, () => this.paint()));
     v.addEventListener("play", () => this.syncPlay()); v.addEventListener("pause", () => this.syncPlay()); v.addEventListener("ended", () => this.syncPlay());
     v.addEventListener("volumechange", () => this.syncVolume());
-    v.addEventListener("ratechange", () => { if (v.playbackRate !== this.speed) v.playbackRate = this.speed; });
-    v.addEventListener("loadedmetadata", () => { v.playbackRate = this.speed; this.refreshExtras(); });
+    v.addEventListener("ratechange", () => this.syncSpeed());
+    v.addEventListener("loadedmetadata", () => { this.refreshExtras(); });
     v.addEventListener("waiting", () => this.busy(true)); v.addEventListener("seeking", () => { if (!v.paused) this.busy(true); });
     ["playing", "canplay", "seeked"].forEach(e => v.addEventListener(e, () => this.busy(false)));
     v.addEventListener("enterpictureinpicture", () => $("pipBtn").classList.add("on")); v.addEventListener("leavepictureinpicture", () => $("pipBtn").classList.remove("on"));
@@ -1205,12 +1213,12 @@ class Player {
 
     // click = play/pause (delayed so a double click can seek or go fullscreen), double click zones
     r.addEventListener("click", e => {
-      if (e.target.closest(".dock,.error,.ui-top")) return;
+      if (this.root.classList.contains("native-controls") || e.target.closest(".dock,.error,.ui-top,.wake-panel")) return;
       if (this.menuOpen) return;
       clearTimeout(this.clickT); this.clickT = setTimeout(() => this.toggle(), 210);
     });
     r.addEventListener("dblclick", e => {
-      if (e.target.closest(".dock,.error")) return; clearTimeout(this.clickT);
+      if (this.root.classList.contains("native-controls") || e.target.closest(".dock,.error,.wake-panel")) return; clearTimeout(this.clickT);
       const x = (e.clientX - r.getBoundingClientRect().left) / r.clientWidth;
       if (x < .32) this.skip(-10); else if (x > .68) this.skip(10); else this.fullscreen();
     });
@@ -1220,10 +1228,16 @@ class Player {
     // scrubbing
     const sc = $("scrub"), ratio = e => { const b = sc.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)); };
     const tip = e => { const { start, end } = this.range(), x = ratio(e), t = $("tip"); t.textContent = fmtTime(start + (end - start) * x); t.style.left = x * 100 + "%"; };
-    sc.addEventListener("pointermove", e => { tip(e); if (this.dragging) { const { start, end } = this.range(); this.seekTo(start + (end - start) * ratio(e)); } });
-    sc.addEventListener("pointerdown", e => { this.dragging = true; sc.classList.add("drag"); sc.setPointerCapture(e.pointerId); tip(e); const { start, end } = this.range(); this.seekTo(start + (end - start) * ratio(e)); e.stopPropagation(); });
-    const up = () => { this.dragging = false; sc.classList.remove("drag"); this.wake(); };
-    sc.addEventListener("pointerup", up); sc.addEventListener("pointercancel", up);
+    const previewSeek=e=>{tip(e);const p=ratio(e)*100;$("playedBar").style.width=p+"%";$("thumb").style.left=p+"%";};
+    sc.addEventListener("pointermove", e => { tip(e); if (this.dragging) previewSeek(e); });
+    sc.addEventListener("pointerdown", e => { this.dragging = true; sc.classList.add("drag"); sc.setPointerCapture(e.pointerId); previewSeek(e); e.stopPropagation(); });
+    const up = (e,commit) => {
+      if(!this.dragging)return;
+      this.dragging=false;sc.classList.remove("drag");
+      if(commit){const {start,end}=this.range();this.seekTo(start+(end-start)*ratio(e));}
+      this.paint();this.wake();
+    };
+    sc.addEventListener("pointerup",e=>up(e,true));sc.addEventListener("pointercancel",e=>up(e,false));
     sc.addEventListener("click", e => e.stopPropagation());
     sc.addEventListener("keydown", e => { if (e.key === "ArrowLeft") { this.skip(-5); e.preventDefault(); e.stopPropagation(); } if (e.key === "ArrowRight") { this.skip(5); e.preventDefault(); e.stopPropagation(); } });
 
@@ -1231,6 +1245,7 @@ class Player {
   }
 
   key(e) {
+    if(this.root.classList.contains("native-controls"))return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target.closest?.("input:not([type=range]),textarea,select,dialog,[contenteditable],summary")) return;
     if (e.target.closest?.("button,a") && (e.key === " " || e.key === "Enter")) return; // let focused buttons activate normally
@@ -1300,7 +1315,7 @@ async function getMovie() {
   if(movie) return movie;
   const r=await getJson("/api/catalog/"+encodeURIComponent(movieId));
   movie=r.data;
-  document.title=movie.title+" • Vanta";
+  document.title=movie.title+" • "+SITE_NAME;
   $("backMovie").href="/movie/"+encodeURIComponent(movie.id);
   $("backMovie").textContent="← Movie details";
   return movie;
@@ -1368,13 +1383,27 @@ async function selectMovieSource() {
 }
 function loadDirect(url){
   return new Promise((resolve,reject)=>{
-    const onReady=()=>{clean();video.play().catch(()=>{});resolve();};
-    const onError=()=>{clean();reject(Error("Direct file could not be played"));};
-    const timer=setTimeout(()=>{clean();reject(Error("Direct video load timed out"));},85000);
-    const clean=()=>{clearTimeout(timer);video.removeEventListener("loadedmetadata",onReady);video.removeEventListener("error",onError);};
-    video.addEventListener("loadedmetadata",onReady,{once:true});
+    let settled=false;
+    let timer;
+    const clean=()=>{clearTimeout(timer);video.removeEventListener("canplay",onReady);video.removeEventListener("error",onError);};
+    const finish=(err)=>{
+      if(settled)return;settled=true;clean();
+      if(err){reject(err);return;}
+      // One media element and one native play attempt, after both media tracks
+      // can be decoded. The browser owns A/V timestamps and synchronization.
+      if(video.paused)video.play().catch(()=>{});
+      resolve();
+    };
+    const onReady=()=>finish();
+    const onError=()=>finish(Error("Direct file could not be played"));
+    timer=setTimeout(()=>finish(Error("Direct video load timed out")),85000);
+    video.addEventListener("canplay",onReady,{once:true});
     video.addEventListener("error",onError,{once:true});
-    video.src=url;video.load();
+    video.preload="auto";
+    video.defaultPlaybackRate=1;
+    video.playbackRate=1;
+    if("preservesPitch" in video)video.preservesPitch=true;
+    video.src=url;
   });
 }
 
@@ -1813,6 +1842,14 @@ $("shareBtn").onclick = async () => {
   catch { window.prompt("Copy this link:", link); }
 };
 $("switchBtn").onclick = () => handlePlaybackFailure("Trying another server…");
+$("nativeBtn").onclick = () => {
+  const native=!video.controls;
+  video.controls=native;
+  $("player").classList.toggle("native-controls",native);
+  $("nativeBtn").setAttribute("aria-pressed",String(native));
+  $("nativeBtn").textContent=native?"Custom controls":"Native controls";
+  player.closeMenu();player.wake();
+};
 retryMovie();
 
 })();

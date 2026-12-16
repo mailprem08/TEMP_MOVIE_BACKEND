@@ -125,3 +125,16 @@ Update the existing temporary backend repo with these files. Use Node, build `np
 ## Verification
 
 Run `npm test`. Local mock-server tests cover movie CRUD, JSON persistence after restart, catalog metadata, the Resolver response contract, FSV forwarding, update/delete refresh calls and auth controls. JavaScript syntax checked; full browser playback/download and hosted Render services were not verified here.
+
+## Updated management form and player
+
+- Select Movie or Series before entering an ID. Enter only the numeric part; the UI adds MV- or SE-. Series require an episode number (e.g. ID 085 and episode 3 gives SE-085EP03). Existing record IDs remain read-only.
+- Source Type is a dropdown. The supported player types are hls, dFile and dash; combinations are offered when Live scraper is enabled. Legacy embed sources can be retained but are not playable by this player.
+- Source ID is read-only and assigned automatically in order starting at 1 on every save. Priority starts sequentially for new sources, is editable, and is saved as entered. Lower numbers have higher preference; equal priorities are resolved by source ID. Moving/removing sources may reassign numeric IDs, so reload active watch pages after changes.
+- The direct-file player uses one native video source assignment, waits for canplay, starts at 1x and seeks once when a scrub is released. The Native controls button switches to the browser's own player controls without changing the stream URL. Audio/video synchronization depends on the media and browser; these changes remove application-level playback/seek conflicts but are not a verified fix for every stream.
+- Existing input data is preserved as supplied. Copy your old private .env into the extracted folder (not included in the ZIP). Do not upload actual .env or runtime data/ to a public repository.
+- Additional mock tests: npm test covers ID generation, API source numbering, editable priorities and the direct-file playback event sequence. Actual playback/audio sync was not checked in a browser here.
+
+## Site branding
+
+Set SITE_NAME in .env or Render Environment (e.g. SITE_NAME=My Cinema). Blank or unset defaults to Vanta. All four pages, navigation branding, browser titles and media-session fallback use the configured name. Restart/redeploy after changing it.

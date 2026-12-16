@@ -1,4 +1,5 @@
 const path = require('node:path');
+const fs = require('node:fs/promises');
 const { timingSafeEqual } = require('node:crypto');
 const express = require('express');
 const cors = require('cors');
@@ -99,10 +100,25 @@ function createApp(options = {}) {
   app.use('/api/admin', admin);
 
   const publicDir = path.join(__dirname,'public');
-  app.get('/', (_req,res) => res.sendFile(path.join(publicDir,'index.html')));
-  app.get('/movie/:id', (_req,res) => res.sendFile(path.join(publicDir,'details.html')));
-  app.get('/watch/:id', (_req,res) => res.sendFile(path.join(publicDir,'watch.html')));
-  app.get('/manage', (_req,res) => res.sendFile(path.join(publicDir,'manage.html')));
+  const siteName = String(env.SITE_NAME || '').trim() || 'Vanta';
+  // Escape for text and HTML attributes; the frontend reads the decoded name
+  // from the html element's data attribute, never interpolates it into JS.
+  const escapedName = siteName.replace(/[&<>"']/g, char => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  })[char]);
+  const pages = new Set(['index.html','details.html','watch.html','manage.html']);
+  const renderPage = file => wrap(async (_req,res) => {
+    const template = await fs.readFile(path.join(publicDir,file),'utf8');
+    res.type('html').set('Cache-Control','no-store').send(template.replaceAll('__SITE_NAME__', () => escapedName));
+  });
+  app.get('/', renderPage('index.html'));
+  app.get('/movie/:id', renderPage('details.html'));
+  app.get('/watch/:id', renderPage('watch.html'));
+  app.get('/manage', renderPage('manage.html'));
+  app.get('/assets/:filename', (req,res,next) => {
+    const file=req.params.filename;
+    return pages.has(file) ? renderPage(file)(req,res,next) : next();
+  });
   app.use('/assets', express.static(publicDir, { index:false, fallthrough:true }));
   app.use((_req,res) => res.status(404).json({ success:false,message:'Route not found' }));
   app.use((err,_req,res,_next) => res.status(err.status || 500).json({ success:false,message:err.status ? err.message : 'Server error' }));

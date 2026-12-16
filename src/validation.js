@@ -27,13 +27,11 @@ function positive(value, label, zero = false) {
 function validMovie(id, data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw invalid('Invalid movie');
   if (!Array.isArray(data.sources) || data.sources.length > 50) throw invalid('Provide an array of up to 50 sources');
-  const ids = new Set();
-  const sources = data.sources.map(s => {
-    if (!s || typeof s !== 'object') throw invalid('Invalid source');
-    const sourceId = positive(s.sourceId ?? s.id, 'source ID');
-    if (ids.has(sourceId)) throw invalid('Duplicate source ID');
-    ids.add(sourceId);
-    const Priority = positive(s.Priority ?? s.priority, 'priority', true);
+  // Source IDs are assigned from list order; preserve validated editable priority.
+  const sources = data.sources.map((s, index) => {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) throw invalid('Invalid source');
+    const sourceId = index + 1;
+    const Priority = positive(s.Priority ?? s.priority ?? index + 1, 'priority', true);
     const isScrapable = s.isScrapable === true;
     const typeMap = { hls: 'hls', dfile: 'dFile', dash: 'dash', embed: 'embed' };
     const types = String(s.serverType ?? s.type ?? '').split('/').map(t => typeMap[t.trim().toLowerCase()]);
