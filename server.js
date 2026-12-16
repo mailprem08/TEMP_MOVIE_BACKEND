@@ -1,0 +1,121 @@
+const path = require('node:path');
+const { timingSafeEqual } = require('node:crypto');
+const express = require('express');
+const cors = require('cors');
+const { createStore } = require('./src/store');
+const { createIntegrations } = require('./src/integrations');
+const { invalid, movieId, validMovie, mappingId, validMapping, failedServers } = require('./src/validation');
+
+function createApp(options = {}) {
+  const env = options.env || process.env;
+  const store = createStore(options.directory || env.DATA_DIR || path.join(__dirname, 'data'), path.join(__dirname, 'seed'));
+  const integrations = createIntegrations(env);
+  const allowPublicTestHeaders = env.ALLOW_PUBLIC_TEST_HEADERS === 'true';
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '1mb' }));
+  app.use((req,res,next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Referrer-Policy', 'no-referrer');
+    if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
+    next();
+  });
+  const wrap = fn => (req,res,next) => Promise.resolve(fn(req,res,next)).catch(next);
+  const readAuth = (token, required = false) => (req,res,next) => {
+    if (!token) return required ? res.status(503).json({ success:false,message:'ADMIN_TOKEN is not configured' }) : next();
+    const expected = Buffer.from('Bearer ' + token);
+    const actual = Buffer.from(req.get('authorization') || '');
+    if (actual.length !== expected.length || !timingSafeEqual(expected, actual)) return res.status(401).json({ success:false,message:'Unauthorized' });
+    next();
+  };
+  const getMovie = async id => {
+    const films = await store.read('movies');
+    if (!Object.hasOwn(films, id)) throw invalid('Movie not found', 404);
+    return films[id];
+  };
+  const publicMovie = m => ({ id:m.id,title:m.title,year:m.year,description:m.description,poster:m.poster,sourceCount:m.sources.length });
+
+  app.get('/health', (_req,res) => res.json({ success:true,service:'temporary-movie-backend' }));
+  app.get('/api/catalog', wrap(async (_req,res) => res.json({ success:true,data:Object.values(await store.read('movies')).map(publicMovie) })));
+  app.get('/api/catalog/:id', wrap(async (req,res) => res.json({ success:true,data:publicMovie(await getMovie(movieId(req.params.id))) })));
+  app.post('/api/play/:id', wrap(async (req,res) => {
+    const id = movieId(req.params.id);
+    await getMovie(id);
+    res.json({ success:true,videoId:id,...await integrations.resolve(id, failedServers(req.body?.FSV)) });
+  }));
+
+  // Backward-compatible Resolver contract: raw {sources:[...]}.
+  app.get('/api/videos/:videoId', cors(), readAuth(env.INTERNAL_API_TOKEN), wrap(async (req,res) => {
+    let id = req.params.videoId.toUpperCase();
+    const movies = await store.read('movies');
+    if (/^SE-\d+$/.test(id)) {
+      if (!/^\d+$/.test(String(req.query.ep ?? ''))) return res.json({ sources:[] });
+      const needle = Number(req.query.ep);
+      id = Object.keys(movies).find(key => key.startsWith(id+'EP') && Number(key.split('EP').at(-1))===needle) || '';
+    }
+    res.json({ sources:Object.hasOwn(movies,id) ? movies[id].sources : [] });
+  }));
+  app.get('/api/source-mapping', readAuth(env.INTERNAL_API_TOKEN), wrap(async (_req,res) => {
+    const data = await store.read('mappings');
+    // Never return stored arbitrary header values when unauthenticated.
+    if (!env.INTERNAL_API_TOKEN && !allowPublicTestHeaders) {
+      for (const value of Object.values(data)) {
+        for (const field of Object.keys(value)) {
+          if (!['baseurl','referer','origin','user-agent','accept','accept-language','content-type'].includes(field.toLowerCase())) value[field] = '';
+        }
+      }
+    }
+    res.json(data);
+  }));
+  app.all('/api/source-mapping', (_req,res) => res.set('Allow','GET').status(405).json({ success:false,message:'Use GET' }));
+
+  const admin = express.Router();
+  admin.use(readAuth(env.ADMIN_TOKEN,true));
+  admin.get('/movies', wrap(async (_req,res) => res.json({ success:true,data:await store.read('movies') })));
+  admin.put('/movies/:id', wrap(async (req,res) => {
+    const id = movieId(req.params.id);
+    const item = validMovie(id, req.body);
+    await store.change('movies', data => { data[id] = item; });
+    res.json({ success:true,data:item });
+  }));
+  admin.delete('/movies/:id', wrap(async (req,res) => {
+    const id = movieId(req.params.id);
+    await store.change('movies', data => { if (!Object.hasOwn(data,id)) throw invalid('Movie not found',404); delete data[id]; });
+    res.json({ success:true });
+  }));
+  admin.get('/mappings', wrap(async (_req,res) => res.json({ success:true,data:await store.read('mappings'),protectedReads:!!env.INTERNAL_API_TOKEN,allowPublicTestHeaders })));
+  admin.put('/mappings/:id', wrap(async (req,res) => {
+    const id = mappingId(req.params.id);
+    const item = validMapping(req.body, env.INTERNAL_API_TOKEN, allowPublicTestHeaders);
+    await store.change('mappings', data => { data[id] = item; });
+    res.json({ success:true,saved:true,refresh:await integrations.refreshAll() });
+  }));
+  admin.delete('/mappings/:id', wrap(async (req,res) => {
+    const id = mappingId(req.params.id);
+    await store.change('mappings', data => { if (!Object.hasOwn(data,id)) throw invalid('Mapping not found',404); delete data[id]; });
+    res.json({ success:true,saved:true,refresh:await integrations.refreshAll() });
+  }));
+  admin.post('/refresh', wrap(async (_req,res) => res.json({ success:true,refresh:await integrations.refreshAll() })));
+  app.use('/api/admin', admin);
+
+  const publicDir = path.join(__dirname,'public');
+  app.get('/', (_req,res) => res.sendFile(path.join(publicDir,'index.html')));
+  app.get('/movie/:id', (_req,res) => res.sendFile(path.join(publicDir,'details.html')));
+  app.get('/watch/:id', (_req,res) => res.sendFile(path.join(publicDir,'watch.html')));
+  app.get('/manage', (_req,res) => res.sendFile(path.join(publicDir,'manage.html')));
+  app.use('/assets', express.static(publicDir, { index:false, fallthrough:true }));
+  app.use((_req,res) => res.status(404).json({ success:false,message:'Route not found' }));
+  app.use((err,_req,res,_next) => res.status(err.status || 500).json({ success:false,message:err.status ? err.message : 'Server error' }));
+  return app;
+}
+
+if (require.main === module) {
+  try { process.loadEnvFile(path.join(__dirname,'.env')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const port = Number(process.env.PORT || 6969);
+  const app = createApp();
+  const server = app.listen(port,'0.0.0.0', () => console.log('Temp Movie Backend listening on port ' + port));
+  let stopping = false;
+  const shutdown = () => { if (stopping) return; stopping=true; server.close(()=>process.exit(0)); setTimeout(()=>process.exit(0),3000).unref(); };
+  for (const sig of ['SIGINT','SIGTERM','SIGHUP']) process.on(sig,shutdown);
+}
+module.exports = { createApp };

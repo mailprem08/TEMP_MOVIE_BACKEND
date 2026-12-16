@@ -1,0 +1,1822 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vanta • Watch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Instrument+Sans:wght@400;500;600&display=swap">
+<style>
+:root{
+  --bg:#120e17; --bg2:#17121e; --panel:#1b1623; --panel2:#221c2c; --line:#2f2739; --line2:#3d3449;
+  --text:#f2edf7; --muted:#9d93ab; --faint:#6f6580;
+  --accent:#b9a6ff; --accent-ink:#1a1230; --warm:#ffb98a; --bad:#ff8091; --ok:#8fe0b5;
+  --display:'Bricolage Grotesque','Instrument Sans',system-ui,sans-serif;
+  --body:'Instrument Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --r:18px; --ease:cubic-bezier(.2,.7,.2,1);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 var(--body);min-height:100vh;
+  background-image:radial-gradient(1100px 520px at 78% -8%,#2a1d44 0,transparent 62%),radial-gradient(800px 420px at 4% 108%,#2b1a2a 0,transparent 60%);
+  background-attachment:fixed}
+button,input,select{font:inherit;color:inherit}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* header */
+.top{max-width:1180px;margin:0 auto;padding:22px 24px 10px;display:flex;align-items:center;justify-content:space-between;gap:20px}
+.brand{display:flex;align-items:center;gap:11px;color:var(--text);text-decoration:none;font:700 21px/1 var(--display);letter-spacing:-.02em}
+.mark{width:26px;height:26px;border-radius:50%;background:conic-gradient(from 210deg,var(--accent),var(--warm),var(--accent));position:relative}
+.mark::after{content:"";position:absolute;inset:7px;border-radius:50%;background:var(--bg)}
+.top-note{color:var(--muted);font-size:13px;text-align:right}
+
+.wrap{max-width:1180px;margin:0 auto;padding:10px 24px 56px}
+.wrap.wide{max-width:none;padding-left:0;padding-right:0}
+.wrap.wide .player{border-radius:0;max-height:82vh}
+.wrap.wide .now,.wrap.wide .cols{max-width:1180px;margin-left:auto;margin-right:auto;padding-left:24px;padding-right:24px}
+
+/* player */
+.player{position:relative;background:#060409;border-radius:var(--r);overflow:hidden;aspect-ratio:16/9;max-height:74vh;width:100%;margin:0 auto;
+  box-shadow:0 30px 80px -30px #000c,0 0 0 1px #ffffff12;isolation:isolate;outline:none}
+.player:fullscreen{max-height:none;border-radius:0;aspect-ratio:auto;width:100vw;height:100vh}
+.player video{width:100%;height:100%;display:block;object-fit:contain;background:#000}
+.player.fill video{object-fit:cover}
+.player.idle{cursor:none}
+.empty{position:absolute;inset:0;display:grid;place-items:center;padding:24px;
+  background:radial-gradient(60% 70% at 50% 40%,#2b1f45 0,#0c0812 70%);z-index:1;pointer-events:none}
+.empty-inner{max-width:520px;text-align:center}
+.empty h1{font:700 clamp(24px,4vw,40px)/1.08 var(--display);letter-spacing:-.025em;margin:0 0 12px}
+.empty p{margin:0;color:var(--muted)}
+.spinner{position:absolute;inset:0;display:grid;place-items:center;z-index:3;pointer-events:none}
+.spinner i{width:54px;height:54px;border-radius:50%;border:3px solid #ffffff25;border-top-color:var(--accent);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.flash{position:absolute;left:50%;top:50%;z-index:3;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:6px;
+  padding:18px 22px;border-radius:22px;background:#120e17c4;backdrop-filter:blur(10px);pointer-events:none;min-width:74px}
+.flash svg{width:34px;height:34px}.flash span{font-weight:600;font-size:14px}.flash span:empty{display:none}
+.flash.go{animation:flash .55s var(--ease) both}
+@keyframes flash{0%{opacity:0;transform:translate(-50%,-50%) scale(.82)}25%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.06)}}
+.error{position:absolute;inset:0;z-index:5;display:grid;place-content:center;justify-items:center;gap:14px;text-align:center;padding:28px;background:#0a0710ee}
+.error p{margin:0;max-width:520px;color:#ffd7dd}.error-icon{width:34px;height:34px;color:var(--bad)}
+
+/* controls */
+.ui{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;
+  background:linear-gradient(#0009,transparent 20%,transparent 62%,#000a);transition:opacity .25s}
+.player.idle .ui,.player.empty-on .ui,.player.noui .ui{opacity:0}
+.player.empty-on .ui{pointer-events:none}
+.player:not(.empty-on) .ui>*{pointer-events:auto}
+.ui-top{display:flex;align-items:center;gap:12px;padding:16px 20px;font:600 15px var(--display);letter-spacing:-.01em;text-shadow:0 1px 8px #0008}
+.ui-top #uiTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0;transition:opacity .2s}
+.player:fullscreen .ui-top #uiTitle,.player.paused .ui-top #uiTitle{opacity:1}
+.live{display:inline-flex;align-items:center;gap:6px;font:600 12px var(--body);padding:3px 9px;border-radius:99px;background:#ff5d73;color:#2a0510}
+.live::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.dock{position:relative;margin:0 14px 14px;padding:6px 10px 8px;border-radius:18px;background:#16111dc2;backdrop-filter:blur(18px) saturate(1.3);box-shadow:0 0 0 1px #ffffff14}
+.scrub{position:relative;height:22px;display:flex;align-items:center;cursor:pointer;touch-action:none;outline-offset:-2px}
+.scrub-track{position:relative;width:100%;height:4px;border-radius:4px;background:#ffffff26;transition:height .12s}
+.scrub:hover .scrub-track,.scrub.drag .scrub-track,.scrub:focus-visible .scrub-track{height:7px}
+.scrub-track i{position:absolute;left:0;top:0;bottom:0;border-radius:inherit;width:0}
+.buf{background:#ffffff3d}.played{background:linear-gradient(90deg,var(--accent),var(--warm))}
+.thumb{position:absolute;top:50%;left:0;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0008;transform:scale(0);transition:transform .12s}
+.scrub:hover .thumb,.scrub.drag .thumb,.scrub:focus-visible .thumb{transform:scale(1)}
+.tip{position:absolute;bottom:26px;left:0;transform:translateX(-50%);padding:3px 8px;border-radius:7px;background:#000d;font:600 12px var(--body);font-variant-numeric:tabular-nums;pointer-events:none;opacity:0;transition:opacity .1s}
+.scrub:hover .tip,.scrub.drag .tip{opacity:1}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.grp{display:flex;align-items:center;gap:2px;min-width:0}
+.ib{display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:11px;background:transparent;cursor:pointer;color:#f5f0fa;transition:background .15s,color .15s}
+.ib:hover{background:#ffffff1f}.ib.on{color:var(--accent)}
+.ib.txt{width:auto;min-width:42px;padding:0 10px;font:600 13.5px var(--body);font-variant-numeric:tabular-nums}
+.vol{display:flex;align-items:center}
+.vol input{width:0;opacity:0;transition:width .2s var(--ease),opacity .2s,margin .2s;margin:0}
+.vol:hover input,.vol:focus-within input{width:78px;opacity:1;margin:0 8px 0 2px}
+input[type=range]{-webkit-appearance:none;appearance:none;height:4px;border-radius:4px;cursor:pointer;
+  background:linear-gradient(90deg,#fff var(--v,100%),#ffffff33 var(--v,100%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#fff;border:0}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:#fff;border:0}
+.time{margin-left:8px;font:500 13px var(--body);font-variant-numeric:tabular-nums;color:#e6deef;white-space:nowrap}
+
+/* settings menu */
+.menu{position:absolute;right:0;bottom:calc(100% + 10px);width:272px;max-height:min(360px,60vh);overflow:auto;padding:6px;border-radius:16px;
+  background:#1b1623f2;backdrop-filter:blur(20px);box-shadow:0 18px 50px #000b,0 0 0 1px #ffffff1a;animation:pop .16s var(--ease)}
+@keyframes pop{from{opacity:0;transform:translateY(6px) scale(.98)}}
+.menu .m-head{display:flex;align-items:center;gap:6px;padding:6px 6px 8px;margin-bottom:4px;border-bottom:1px solid var(--line);font-weight:600}
+.menu button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 10px;border:0;border-radius:10px;background:transparent;text-align:left;cursor:pointer;font-size:14px}
+.menu button:hover,.menu button:focus-visible{background:#ffffff14}
+.menu .grow{flex:1}.menu .val{color:var(--muted);font-size:13px;display:flex;align-items:center;gap:4px}
+.menu svg{width:18px;height:18px}.menu .tick{width:18px;height:18px;opacity:0;color:var(--accent)}.menu .sel .tick{opacity:1}
+.menu .empty-note{padding:12px;color:var(--muted);font-size:13px}
+
+/* now playing */
+.now{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:22px 4px 8px}
+.now h2{margin:0;font:700 clamp(20px,2.6vw,28px)/1.15 var(--display);letter-spacing:-.02em;overflow-wrap:anywhere}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;min-height:26px}
+.chip{padding:3px 11px;border-radius:99px;border:1px solid var(--line2);color:var(--muted);font-size:13px}
+.chip.hot{border-color:#ff5d7366;color:#ffb3bf}
+
+/* buttons / cards */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:11px 18px;border-radius:12px;border:1px solid var(--line2);background:var(--panel2);cursor:pointer;font-weight:600;transition:transform .15s,background .15s,border-color .15s;white-space:nowrap}
+.btn:hover{border-color:#5a4d6c;background:#282133}.btn:active{transform:translateY(1px)}
+.btn svg{width:19px;height:19px}.btn.small{padding:8px 14px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{background:#c8b9ff;border-color:#c8b9ff}
+.btn.ghost{background:transparent}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.cols{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;margin-top:22px}
+.card{background:linear-gradient(180deg,var(--panel),var(--bg2));border:1px solid var(--line);border-radius:var(--r);padding:24px}
+.card h3{margin:0 0 18px;font:700 19px var(--display);letter-spacing:-.015em}
+label{display:block;font-size:13.5px;font-weight:500;color:#cfc6dc;margin:0 0 7px}
+.field{display:flex;align-items:center;gap:10px;padding:0 14px;border-radius:12px;background:#0f0b15;border:1px solid var(--line);transition:border-color .15s,box-shadow .15s}
+.field:focus-within,.plain:focus{border-color:var(--accent);box-shadow:0 0 0 3px #b9a6ff26}
+.field svg{color:var(--faint);width:19px;height:19px}
+.field input{flex:1;min-width:0;border:0;background:transparent;outline:none;padding:13px 0}
+input::placeholder{color:#5f5570}
+.plain{width:100%;padding:11px 13px;border-radius:11px;background:#0f0b15;border:1px solid var(--line);outline:none;margin-bottom:14px}
+.hint{margin:9px 0 18px;color:var(--faint);font-size:13px;max-width:62ch}
+.adv{margin-bottom:18px;border-top:1px solid var(--line);padding-top:14px}
+.adv summary{cursor:pointer;color:var(--muted);font-size:14px;margin-bottom:14px;list-style-position:inside}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.drop{display:flex;align-items:center;gap:14px;padding:15px 16px;margin:0 0 20px;border:1px dashed var(--line2);border-radius:14px;cursor:pointer;color:var(--text);transition:border-color .15s,background .15s}
+.drop:hover{border-color:var(--accent);background:#b9a6ff0d}
+.drop svg{color:var(--accent);width:24px;height:24px}.drop b{display:block;font-weight:600;font-size:14.5px}.drop small{color:var(--faint);font-size:13px}
+.hidden{display:none}
+.actions{display:flex;gap:10px}
+.keys dl{margin:0;display:grid;gap:2px}
+.keys dl>div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #ffffff0d;font-size:14px}
+.keys dl>div:last-child{border:0}
+.keys dt{font:600 13px var(--body);color:#e6deef;white-space:nowrap}.keys dd{margin:0;color:var(--muted);text-align:right}
+
+/* download sheet */
+.sheet{width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 32px);padding:0;border:1px solid var(--line2);border-radius:22px;background:var(--panel);color:var(--text);box-shadow:0 40px 120px #000c;overflow:hidden}
+.sheet[open]{display:flex;flex-direction:column;animation:sheet .24s var(--ease)}
+.sheet::backdrop{background:#07040cb8;backdrop-filter:blur(6px)}
+@keyframes sheet{from{opacity:0;transform:translateY(14px) scale(.985)}}
+.sh-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:22px 24px 14px}
+.sh-head h3{margin:0;font:700 22px var(--display);letter-spacing:-.02em}.sh-head p{margin:4px 0 0;color:var(--muted);font-size:13.5px;overflow-wrap:anywhere}
+.sh-body{padding:4px 24px 12px;overflow:auto;display:grid;gap:10px}
+.sh-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 24px 22px;border-top:1px solid var(--line);flex-wrap:wrap}
+.sh-foot .note{color:var(--muted);font-size:13px;flex:1;min-width:180px}
+.opt{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:14px;padding:13px 16px;border-radius:14px;border:1px solid var(--line);background:#150f1c;cursor:pointer;transition:border-color .15s,background .15s}
+.opt:hover{border-color:var(--line2)}
+.opt.sel{border-color:var(--accent);background:#b9a6ff12}
+.opt.bad{opacity:.55;cursor:not-allowed}
+.opt input{position:absolute;opacity:0;pointer-events:none}
+.box{width:22px;height:22px;border-radius:7px;border:1.5px solid var(--line2);display:grid;place-items:center;color:transparent;transition:.15s}
+.opt.sel .box{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.box svg{width:15px;height:15px;stroke-width:2.6}
+.opt:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.opt .t{font:700 17px var(--display);letter-spacing:-.01em}
+.opt .s{color:var(--muted);font-size:13px;margin-top:1px}
+.opt .r{text-align:right;color:#d9d0e6;font-size:13.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.opt .r small{display:block;color:var(--faint);font-size:12px}
+.opt .warn{color:#ffb3bf}
+.sub-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;color:var(--muted);font-size:13.5px;padding:2px 2px 6px}
+.linkbtn{background:none;border:0;color:var(--accent);cursor:pointer;padding:2px 4px;font-size:13.5px}
+.sel-audio{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:14px;border:1px solid var(--line);background:#150f1c}
+.sel-audio label{margin:0;white-space:nowrap}
+.sel-audio select{flex:1;min-width:0;padding:8px 10px;border-radius:9px;background:#0f0b15;border:1px solid var(--line);color:var(--text)}
+.job{padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:#150f1c}
+.job-top{display:flex;justify-content:space-between;gap:12px;font-weight:600;margin-bottom:10px}
+.job-top span:last-child{color:var(--muted);font-weight:500;font-size:13.5px;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:6px;background:#ffffff1a;overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,var(--accent),var(--warm));transition:width .25s linear}
+.job.done .bar i{background:var(--ok)}.job.fail .bar i{background:var(--bad)}
+.job-sub{margin-top:8px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}.job.fail .job-sub{color:#ffc2cb}
+.skeleton{height:68px;border-radius:14px;background:linear-gradient(90deg,#1a1422,#241c2e,#1a1422);background-size:200% 100%;animation:sk 1.2s linear infinite}
+@keyframes sk{to{background-position:-200% 0}}
+
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,24px);z-index:100;max-width:min(560px,calc(100vw - 32px));padding:12px 18px;border-radius:14px;background:#2a2236;border:1px solid var(--line2);box-shadow:0 14px 40px #000a;opacity:0;pointer-events:none;transition:.25s var(--ease);font-size:14px}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:860px){
+  .cols{grid-template-columns:1fr}.top-note{display:none}
+  .now{flex-direction:column;align-items:stretch}.now .btn{justify-content:center}
+  .time{display:none}
+}
+@media (max-width:640px){
+  .wrap{padding:6px 12px 40px}.top{padding:16px 14px 6px}
+  .player{border-radius:14px}
+  .dock{margin:0 8px 8px;padding:4px 6px 6px}
+  .ib{width:36px;height:36px}.ib.txt{min-width:38px}
+  .vol input{display:none}#pipBtn,#theaterBtn,#snapBtn{display:none}
+  .two{grid-template-columns:1fr}.card{padding:18px}
+  .opt{grid-template-columns:auto 1fr}.opt .r{grid-column:2;text-align:left}
+}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+.src-type{margin:7px 0 2px;cursor:pointer}
+
+/* Catalog watch integration */
+.watch-nav{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.watch-nav a{color:var(--muted);text-decoration:none}.watch-nav a:hover{color:var(--text)}
+.wake-panel{position:absolute;inset:0;z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;background:radial-gradient(60% 70% at 50% 40%,#2b1f45,#0c0812);text-align:center}
+.wake-wheel{height:50px;width:50px;border:3px solid #ffffff25;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}.wake-panel strong{font:700 clamp(20px,4vw,34px)/1.15 var(--display)}.wake-panel p{margin:0;max-width:480px;color:var(--muted)}.wake-elapsed{font-variant-numeric:tabular-nums;font-size:14px;color:var(--accent)}
+.watch-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}.watch-caption{margin:0;color:var(--muted);font-size:13px}.watch-keys{max-width:100%}.watch-keys dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 24px}.watch-keys dl div{border-bottom:1px solid var(--line)}.now{gap:15px;flex-wrap:wrap}.btn:disabled{opacity:.45;cursor:not-allowed}
+</style>
+<script defer src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/shaka-player@4.12.8/dist/shaka-player.compiled.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mux.js@6.3.0/dist/mux.min.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a.6.6 0 0 0 .9.5l11-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4.5V9h4.5"/><text x="12" y="15.2" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="Instrument Sans,sans-serif">10</text></symbol>
+    <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4.5V9h-4.5"/><text x="12" y="15.2" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="Instrument Sans,sans-serif">10</text></symbol>
+    <symbol id="i-vol" viewBox="0 0 24 24"><path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+    <symbol id="i-vol-low" viewBox="0 0 24 24"><path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 5 6.5 9H3v6h3.5L11 19z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></symbol>
+    <symbol id="i-cc" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 10.2a2 2 0 1 0 0 3.6M16.5 10.2a2 2 0 1 0 0 3.6"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+    <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="12" width="6.5" height="4.5" rx="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-theater" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="2.5"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
+    <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l1.6-2.5h6.8L17 8h3v11H4z"/><circle cx="12" cy="13.2" r="3.4"/></symbol>
+    <symbol id="i-loop" viewBox="0 0 24 24"><path d="M17 2.5 20 5.5l-3 3"/><path d="M4 11V9.5A4 4 0 0 1 8 5.5h12"/><path d="m7 21.5-3-3 3-3"/><path d="M20 13v1.5a4 4 0 0 1-4 4H4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.2-4.2M12 15l4.2-4.2M5 20h14"/></symbol>
+    <symbol id="i-replay" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4.5V9h4.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.5h8.8A1.5 1.5 0 0 1 21 9v8.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.2.9-1.2 1.8M12 16.8v.1"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>Vanta</a>
+  <nav class="watch-nav"><a href="/" id="backMovie">← Movies</a><a href="/manage">Manage</a></nav>
+</header>
+
+<main class="wrap" id="wrap">
+  <section class="player" id="player" tabindex="0" aria-label="Video player">
+    <video id="video" playsinline preload="metadata"></video>
+
+    <div class="empty" id="empty">
+      <div class="empty-inner">
+        <h1>Ready to watch</h1>
+        <p>Resolving the best available video source.</p>
+      </div>
+    </div>
+    <div class="spinner" id="spinner" hidden><i></i></div>
+    <div class="wake-panel" id="wakePanel" role="status" aria-live="polite"><span class="wake-wheel"></span><strong id="wakeTitle">Preparing your movie…</strong><p id="wakeText">Connecting to the streaming service. Render may be waking up.</p><span id="wakeElapsed" class="wake-elapsed">0s</span></div>
+    <div class="flash" id="flash" hidden><svg><use href="#i-play"/></svg><span></span></div>
+    <div class="error" id="error" hidden>
+      <svg class="error-icon"><use href="#i-alert"/></svg>
+      <p id="errorText">Playback failed.</p>
+      <button class="btn small" id="retryBtn" type="button">Try again</button>
+    </div>
+
+    <div class="ui" id="ui">
+      <div class="ui-top"><span id="uiTitle"></span><span class="live" id="liveBadge" hidden>Live</span></div>
+      <div class="dock" id="dock">
+        <div class="menu" id="menu" hidden></div>
+        <div class="scrub" id="scrub" role="slider" aria-label="Seek" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="scrub-track"><i class="buf" id="bufBar"></i><i class="played" id="playedBar"></i><b class="thumb" id="thumb"></b></div>
+          <span class="tip" id="tip">0:00</span>
+        </div>
+        <div class="row">
+          <div class="grp">
+            <button class="ib" id="playBtn" type="button" title="Play (k)" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+            <button class="ib" id="backBtn" type="button" title="Back 10 seconds (j)" aria-label="Back 10 seconds"><svg><use href="#i-back"/></svg></button>
+            <button class="ib" id="fwdBtn" type="button" title="Forward 10 seconds (l)" aria-label="Forward 10 seconds"><svg><use href="#i-fwd"/></svg></button>
+            <div class="vol">
+              <button class="ib" id="muteBtn" type="button" title="Mute (m)" aria-label="Mute"><svg><use href="#i-vol"/></svg></button>
+              <input id="volume" type="range" min="0" max="1" step="0.02" value="1" aria-label="Volume">
+            </div>
+            <span class="time" id="time">0:00 / 0:00</span>
+          </div>
+          <div class="grp">
+            <button class="ib txt" id="speedBtn" type="button" title="Playback speed">1×</button>
+            <button class="ib txt" id="audioBtn" type="button" title="Audio tracks" aria-label="Audio tracks">Audio</button>
+            <button class="ib" id="ccBtn" type="button" title="Subtitles (c)" aria-label="Subtitles"><svg><use href="#i-cc"/></svg></button>
+            <button class="ib" id="snapBtn" type="button" title="Save a frame (s)" aria-label="Save a frame"><svg><use href="#i-cam"/></svg></button>
+            <button class="ib" id="gearBtn" type="button" title="Settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></button>
+            <button class="ib" id="pipBtn" type="button" title="Picture in picture (i)" aria-label="Picture in picture"><svg><use href="#i-pip"/></svg></button>
+            <button class="ib" id="theaterBtn" type="button" title="Wide mode (t)" aria-label="Wide mode"><svg><use href="#i-theater"/></svg></button>
+            <button class="ib" id="fsBtn" type="button" title="Fullscreen (f)" aria-label="Fullscreen"><svg><use href="#i-full"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="now">
+    <div class="now-text">
+      <h2 id="mediaTitle">Nothing loaded</h2>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="watch-actions"><button class="btn" id="shareBtn" type="button"><svg><use href="#i-link"/></svg>Share link</button><button class="btn" id="switchBtn" type="button" disabled>Next server</button><button class="btn primary" id="downloadBtn" type="button" disabled><svg><use href="#i-dl"/></svg>Download</button></div>
+  </section>
+
+  <div class="cols">
+    <section class="card source" hidden>
+      <h3>Source</h3>
+      <label for="src">Stream or file URL</label>
+      <div class="field"><svg><use href="#i-link"/></svg><input id="src" type="url" inputmode="url" placeholder="https://example.com/master.m3u8" autocomplete="off" spellcheck="false"></div>
+      <label for="srcType">Source format</label>
+      <select id="srcType" class="plain src-type">
+        <option value="auto" selected>Auto detect (recommended)</option>
+        <option value="mp4">MP4</option>
+        <option value="ts">MPEG-TS (.ts)</option>
+        <option value="m3u">M3U playlist</option>
+        <option value="m3u8">HLS / M3U8</option>
+        <option value="dash">DASH / MPD</option>
+        <option value="avi">AVI</option>
+        <option value="mkv">MKV</option>
+        <option value="webm">WebM</option>
+        <option value="mov">MOV</option>
+      </select>
+      <p class="hint">Choose the source type if you know it, otherwise leave Auto detect. Playback still depends on browser codec support.</p>
+
+      <details class="adv">
+        <summary>Advanced: proxy prefix (optional)</summary>
+        <label for="proxy">Proxy prefix</label><input id="proxy" class="plain" placeholder="http://localhost:4000/api/stream?url=" autocomplete="off" spellcheck="false">
+        <p class="hint">Leave empty to play/download directly (the site must allow CORS). If set, every request goes to <code>prefix + encoded URL</code>. Browsers cannot set Referer/Origin/Cookie, so use a proxy for sources that need them.</p>
+      </details>
+
+      <label class="drop" for="localFiles">
+        <svg><use href="#i-folder"/></svg>
+        <span><b>Choose local video / playlist files</b><small>MP4, WebM, MKV, MOV, M3U, M3U8, MPD and audio files are supported.</small></span>
+      </label>
+      <label class="drop" for="localFile">
+        <svg><use href="#i-folder"/></svg>
+        <span><b>Or choose a folder</b><small>For local HLS, select the folder containing the playlist and all its segments.</small></span>
+      </label>
+      <input id="localFile" class="hidden" type="file" multiple webkitdirectory directory>
+      <input id="localFiles" class="hidden" type="file" multiple accept=".mp4,.m4v,.webm,.mkv,.mov,.avi,.mp3,.m4a,.aac,.wav,.flac,.ts,.m3u,.m3u8,.mpd,video/*,audio/*">
+      <div class="actions"><button class="btn primary" id="playUrlBtn" type="button">Play</button><button class="btn ghost" id="clearBtn" type="button">Clear</button></div>
+    </section>
+
+    <aside class="card keys watch-keys" style="grid-column:1/-1">
+      <h3>Keyboard</h3>
+      <dl>
+        <div><dt>Space / K</dt><dd>Play or pause</dd></div>
+        <div><dt>J / L</dt><dd>Back / forward 10 s</dd></div>
+        <div><dt>← →</dt><dd>Seek 5 s</dd></div>
+        <div><dt>↑ ↓</dt><dd>Volume</dd></div>
+        <div><dt>M</dt><dd>Mute</dd></div>
+        <div><dt>&lt; &gt;</dt><dd>Speed</dd></div>
+        <div><dt>0–9</dt><dd>Jump to 0–90%</dd></div>
+        <div><dt>, .</dt><dd>Step one frame (paused)</dd></div>
+        <div><dt>F / T / I</dt><dd>Fullscreen / wide / picture in picture</dd></div>
+        <div><dt>C / S</dt><dd>Subtitles / save frame</dd></div>
+      </dl>
+    </aside>
+  </div>
+</main>
+
+<dialog class="sheet" id="sheet" aria-labelledby="sheetTitle"></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module">
+const M_util = (() => {
+const sleep = (ms, signal) => new Promise((res, rej) => {
+  const t = setTimeout(res, ms);
+  signal?.addEventListener("abort", () => { clearTimeout(t); rej(new DOMException("Aborted", "AbortError")); }, { once: true });
+});
+function fmtTime(s) {
+  if (!Number.isFinite(s) || s < 0) return "0:00";
+  s = Math.floor(s);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`;
+}
+function fmtBytes(n) {
+  if (!Number.isFinite(n) || n <= 0) return "0 B";
+  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n >= 100 || i === 0 ? n.toFixed(0) : n.toFixed(1)} ${u[i]}`;
+}
+function fmtBitrate(bps) {
+  if (!bps) return "";
+  return bps >= 1e6 ? `${(bps / 1e6).toFixed(1)} Mbps` : `${Math.round(bps / 1e3)} kbps`;
+}
+function safeName(s, fallback = "video") {
+  const c = String(s || "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 120);
+  return c || fallback;
+}
+function concat(parts) {
+  let n = 0; for (const p of parts) n += p.length;
+  const out = new Uint8Array(n); let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+function titleFromUrl(u) {
+  const last = String(u || "").split("?")[0].split("#")[0].split("/").filter(Boolean).pop() || "video";
+  let name = last; try { name = decodeURIComponent(last); } catch {}
+  return name.replace(/\.(m3u8?|mpd|mp4|webm|mkv|mov|ts|m4v)$/i, "") || "video";
+}
+
+return { sleep, fmtTime, fmtBytes, fmtBitrate, safeName, concat, titleFromUrl };
+})();
+const M_m3u8 = (() => {
+// Minimal, tolerant HLS playlist parser (master + media). Pure functions, no DOM.
+function parseAttrs(s) {
+  const o = {}; const re = /([A-Z0-9-]+)=("(?:[^"]*)"|[^,]*)/g; let m;
+  while ((m = re.exec(s))) { let v = m[2]; if (v.startsWith('"')) v = v.slice(1, -1); o[m[1]] = v; }
+  return o;
+}
+const abs = (u, base) => new URL(u, base).href;
+const isMasterText = t => /#EXT-X-STREAM-INF/.test(t);
+const looksLikeM3u8 = t => /^﻿?\s*#EXTM3U/.test(t);
+
+function parseMaster(text, base) {
+  const lines = text.split(/\r?\n/).map(l => l.trim());
+  const variants = [], media = [], seen = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (l.startsWith("#EXT-X-STREAM-INF:")) {
+      const a = parseAttrs(l.slice(18)); let j = i + 1;
+      while (j < lines.length && (!lines[j] || lines[j].startsWith("#"))) j++;
+      const uri = lines[j]; if (!uri || uri.startsWith("#")) continue;
+      const url = abs(uri, base); const [w, h] = (a.RESOLUTION || "").split("x").map(Number);
+      const codecs = a.CODECS || "";
+      const hasVideo = !!w || /avc1|hvc1|hev1|vp0?9|av01|dvh1/.test(codecs);
+      const key = `${url}|${a.AUDIO || ""}`; if (seen.has(key)) continue; seen.add(key);
+      variants.push({ url, bandwidth: +a.BANDWIDTH || 0, avgBandwidth: +a["AVERAGE-BANDWIDTH"] || 0, width: w || 0, height: h || 0,
+        codecs, fps: +a["FRAME-RATE"] || 0, audioGroup: a.AUDIO || "", subtitleGroup: a.SUBTITLES || "", audioOnly: !hasVideo });
+    } else if (l.startsWith("#EXT-X-MEDIA:")) {
+      const a = parseAttrs(l.slice(13));
+      media.push({ type: a.TYPE, group: a["GROUP-ID"], name: a.NAME || a.LANGUAGE || "Track", lang: a.LANGUAGE || "",
+        url: a.URI ? abs(a.URI, base) : null, isDefault: a.DEFAULT === "YES", channels: a.CHANNELS || "" });
+    }
+  }
+  variants.sort((x, y) => (y.height - x.height) || (y.bandwidth - x.bandwidth));
+  return { variants, media };
+}
+
+const hexIv = s => { const h = s.replace(/^0x/i, "").padStart(32, "0"); const o = new Uint8Array(16); for (let i = 0; i < 16; i++) o[i] = parseInt(h.substr(i * 2, 2), 16); return o; };
+
+function parseMedia(text, base) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  let seq = 0, key = null, map = null, dur = 0, range = null, disc = false, endList = false, target = 0, type = "";
+  const segs = [], lastEnd = new Map(); let unsupported = "";
+  for (const l of lines) {
+    if (l.startsWith("#EXT-X-MEDIA-SEQUENCE:")) seq = +l.split(":")[1] || 0;
+    else if (l.startsWith("#EXT-X-TARGETDURATION:")) target = +l.split(":")[1] || 0;
+    else if (l.startsWith("#EXT-X-PLAYLIST-TYPE:")) type = l.split(":")[1];
+    else if (l === "#EXT-X-ENDLIST") endList = true;
+    else if (l.startsWith("#EXT-X-DISCONTINUITY") && !l.startsWith("#EXT-X-DISCONTINUITY-")) disc = true;
+    else if (l.startsWith("#EXT-X-KEY:")) {
+      const a = parseAttrs(l.slice(11));
+      if (!a.METHOD || a.METHOD === "NONE") key = null;
+      else if (a.METHOD === "AES-128" && a.URI && !/^(skd|data):/i.test(a.URI)) key = { method: "AES-128", url: abs(a.URI, base), iv: a.IV ? hexIv(a.IV) : null };
+      else { key = null; unsupported = `${a.METHOD}${a.KEYFORMAT && a.KEYFORMAT !== "identity" ? " (" + a.KEYFORMAT + ")" : ""}`; }
+    } else if (l.startsWith("#EXT-X-MAP:")) {
+      const a = parseAttrs(l.slice(11)); let r = null;
+      if (a.BYTERANGE) { const [n, o] = a.BYTERANGE.split("@").map(Number); r = { length: n, offset: o || 0 }; }
+      map = { url: abs(a.URI, base), range: r, key };
+    } else if (l.startsWith("#EXTINF:")) dur = parseFloat(l.slice(8)) || 0;
+    else if (l.startsWith("#EXT-X-BYTERANGE:")) { const [n, o] = l.slice(17).split("@").map(Number); range = { length: n, offset: o }; }
+    else if (!l.startsWith("#")) {
+      const url = abs(l, base);
+      if (range && range.offset === undefined) range.offset = lastEnd.get(url) || 0;
+      if (range) lastEnd.set(url, range.offset + range.length);
+      segs.push({ url, duration: dur, range, key, map, seq: seq++, disc });
+      dur = 0; range = null; disc = false;
+    }
+  }
+  const total = segs.reduce((s, x) => s + x.duration, 0);
+  return { segments: segs, endList, targetDuration: target, totalDuration: total, playlistType: type, unsupported };
+}
+
+return { parseAttrs, isMasterText, looksLikeM3u8, parseMaster, parseMedia };
+})();
+const M_mp4 = (() => {
+// Browser-side MP4 assembler. Takes fragmented-MP4 pieces (init + moof/mdat) and/or raw AAC (ADTS)
+// from one or more sources and writes ONE progressive, seekable MP4 (audio+video merged).
+// No ffmpeg. Sample bytes are streamed straight to the sink; only the sample tables stay in memory.
+const { concat } = M_util;
+
+const u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+const i32 = (b, o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
+const u16 = (b, o) => (b[o] << 8) | b[o + 1];
+const u64 = (b, o) => u32(b, o) * 4294967296 + u32(b, o + 4);
+const cc = (b, o) => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+const enc = new TextEncoder();
+
+function* boxes(b, start = 0, end = b.length) {
+  let o = start;
+  while (o + 8 <= end) {
+    let size = u32(b, o), hdr = 8; const type = cc(b, o + 4);
+    if (size === 1) { size = u64(b, o + 8); hdr = 16; } else if (size === 0) size = end - o;
+    if (size < hdr) return;
+    const e = Math.min(o + size, end);
+    yield { type, start: o, hdr, body: o + hdr, end: e };
+    o += size;
+  }
+}
+const find = (b, bx, type) => { for (const c of boxes(b, bx.body, bx.end)) if (c.type === type) return c; return null; };
+const all = (b, bx, type) => [...boxes(b, bx.body, bx.end)].filter(c => c.type === type);
+const raw = (b, bx) => b.slice(bx.start, bx.end);
+
+const mk = (type, ...parts) => {
+  const body = concat(parts), out = new Uint8Array(8 + body.length);
+  new DataView(out.buffer).setUint32(0, out.length); out.set(enc.encode(type), 4); out.set(body, 8); return out;
+};
+const full = (type, ver, flags, ...parts) => mk(type, new Uint8Array([ver, (flags >> 16) & 255, (flags >> 8) & 255, flags & 255]), ...parts);
+const U32 = (...v) => { const o = new Uint8Array(v.length * 4), d = new DataView(o.buffer); v.forEach((x, i) => d.setUint32(i * 4, x >>> 0)); return o; };
+const I32 = (...v) => { const o = new Uint8Array(v.length * 4), d = new DataView(o.buffer); v.forEach((x, i) => d.setInt32(i * 4, x)); return o; };
+const U32A = a => { const o = new Uint8Array(a.length * 4), d = new DataView(o.buffer); for (let i = 0; i < a.length; i++) d.setUint32(i * 4, a[i] >>> 0); return o; };
+const U16 = (...v) => { const o = new Uint8Array(v.length * 2), d = new DataView(o.buffer); v.forEach((x, i) => d.setUint16(i * 2, x)); return o; };
+const U64 = x => U32(Math.floor(x / 4294967296), x >>> 0);
+const MATRIX = U32(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000);
+
+// ---------------------------------------------------------------- ADTS (raw AAC) → track description
+function adtsToTrack(bytes) {
+  let o = 0;
+  if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) o = 10 + (((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f));
+  const rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+  const frames = []; let info = null;
+  while (o + 7 <= bytes.length) {
+    if (bytes[o] !== 0xff || (bytes[o + 1] & 0xf0) !== 0xf0) { o++; continue; }
+    const prot = bytes[o + 1] & 1, obj = ((bytes[o + 2] >> 6) & 3) + 1, fi = (bytes[o + 2] >> 2) & 15;
+    const ch = ((bytes[o + 2] & 1) << 2) | (bytes[o + 3] >> 6);
+    const len = ((bytes[o + 3] & 3) << 11) | (bytes[o + 4] << 3) | (bytes[o + 5] >> 5), hdr = prot ? 7 : 9;
+    if (len < hdr || o + len > bytes.length) break;
+    if (!info) info = { obj, fi, ch, rate: rates[fi] || 44100 };
+    frames.push([o + hdr, o + len]); o += len;
+  }
+  return { info, frames };
+}
+function aacStsd({ obj, fi, ch, rate }) {
+  const asc = new Uint8Array([(obj << 3) | (fi >> 1), ((fi & 1) << 7) | (ch << 3)]);
+  const esds = full("esds", 0, 0, new Uint8Array([
+    0x03, 23 + asc.length, 0, 1, 0,
+    0x04, 15 + asc.length, 0x40, 0x15, ...new Uint8Array(11),
+    0x05, asc.length, ...asc, 0x06, 1, 2]));
+  const entry = mk("mp4a", new Uint8Array(6), U16(1), new Uint8Array(8), U16(ch || 2, 16, 0, 0), U32(rate * 65536), esds);
+  return full("stsd", 0, 0, U32(1), entry);
+}
+
+// ---------------------------------------------------------------- muxer
+class Mp4Muxer {
+  constructor(sink) { this.sink = sink; this.pos = 0; this.tracks = []; this.src = new Map(); this.mdatStart = 0; }
+
+  async start() {
+    const ftyp = mk("ftyp", enc.encode("isom"), U32(512), enc.encode("isomiso2avc1mp41"));
+    const mdat = new Uint8Array(16); mdat.set(U32(1, 0), 0); mdat.set(enc.encode("mdat"), 4); // 64-bit size, patched in finish()
+    mdat.set(U32(0, 0), 8);
+    this.mdatStart = ftyp.length;
+    await this._w(concat([ftyp, mdat]));
+  }
+  async _w(u8) { await this.sink.write(u8); this.pos += u8.length; }
+
+  _newTrack(t) {
+    Object.assign(t, { id: this.tracks.length + 1, durs: [], sizes: [], cts: [], sync: [], chunks: [], n: 0, firstDts: null, minCts: Infinity, negCts: false, anyCts: false });
+    this.tracks.push(t); return t;
+  }
+  // Register tracks described by an fMP4 init segment (ftyp+moov).
+  addInit(srcKey, init) {
+    if (this.src.has(srcKey)) return;
+    const moov = [...boxes(init)].find(b => b.type === "moov"); if (!moov) throw new Error("Init segment has no moov box.");
+    const trex = new Map();
+    const mvex = find(init, moov, "mvex");
+    if (mvex) for (const t of all(init, mvex, "trex")) trex.set(u32(init, t.body + 4), { dur: u32(init, t.body + 12), size: u32(init, t.body + 16), flags: u32(init, t.body + 20) });
+    const map = new Map();
+    for (const trak of all(init, moov, "trak")) {
+      const tkhd = find(init, trak, "tkhd"), mdia = find(init, trak, "mdia"); if (!tkhd || !mdia) continue;
+      const v = init[tkhd.body];
+      const srcId = u32(init, tkhd.body + (v ? 20 : 12));
+      const mdhd = find(init, mdia, "mdhd"), hdlr = find(init, mdia, "hdlr"), minf = find(init, mdia, "minf");
+      const mv = init[mdhd.body];
+      const handler = cc(init, hdlr.body + 8);
+      if (handler !== "vide" && handler !== "soun") continue; // skip subtitles/metadata tracks
+      const stbl = find(init, minf, "stbl"), stsd = find(init, stbl, "stsd");
+      const hd = find(init, minf, handler === "vide" ? "vmhd" : "smhd"), dinf = find(init, minf, "dinf");
+      const t = this._newTrack({
+        handler, timescale: u32(init, mdhd.body + (mv ? 20 : 12)), lang: init.slice(mdhd.body + (mv ? 32 : 20), mdhd.body + (mv ? 34 : 22)),
+        wh: init.slice(tkhd.end - 8, tkhd.end), hdlr: raw(init, hdlr), mhd: hd ? raw(init, hd) : null, dinf: dinf ? raw(init, dinf) : null,
+        stsd: raw(init, stsd), trex: trex.get(srcId) || { dur: 0, size: 0, flags: 0 },
+      });
+      map.set(srcId, t);
+    }
+    if (!map.size) throw new Error("No audio/video tracks found in init segment.");
+    this.src.set(srcKey, map);
+  }
+  // Register an AAC (ADTS) audio track; returns the track.
+  addAacTrack(info) {
+    return this._newTrack({ handler: "soun", timescale: info.rate, lang: U16(0x55c4), wh: new Uint8Array(8), hdlr: null, mhd: null, dinf: null, stsd: aacStsd(info), trex: null });
+  }
+  async addAdts(track, bytes) {
+    const { frames } = adtsToTrack(bytes); if (!frames.length) return;
+    if (track.firstDts === null) track.firstDts = 0;
+    const parts = frames.map(([a, b]) => bytes.subarray(a, b));
+    const data = concat(parts); track.chunks.push({ off: this.pos, n: frames.length });
+    for (const p of parts) { track.durs.push(1024); track.sizes.push(p.length); track.cts.push(0); track.n++; }
+    await this._w(data);
+  }
+
+  async addFragment(srcKey, buf) {
+    const map = this.src.get(srcKey); if (!map) throw new Error("Fragment arrived before init segment.");
+    for (const moof of boxes(buf)) {
+      if (moof.type !== "moof") continue;
+      let first = true, prevEnd = moof.start;
+      for (const traf of all(buf, moof, "traf")) {
+        const tfhd = find(buf, traf, "tfhd"); if (!tfhd) continue;
+        const tf = u32(buf, tfhd.body) & 0xffffff, id = u32(buf, tfhd.body + 4); let p = tfhd.body + 8;
+        const t = map.get(id); // unknown track (subtitles etc.) → ignore
+        if (tf & 1) p += 8; if (tf & 2) p += 4;
+        const tr = t?.trex || {};
+        const dDur = tf & 8 ? u32(buf, p) : tr.dur; if (tf & 8) p += 4;
+        const dSize = tf & 0x10 ? u32(buf, p) : tr.size; if (tf & 0x10) p += 4;
+        const dFlags = tf & 0x20 ? u32(buf, p) : tr.flags;
+        const base = (tf & 0x20000) ? moof.start : (first ? moof.start : prevEnd); first = false;
+        const tfdt = find(buf, traf, "tfdt");
+        if (t && t.firstDts === null) t.firstDts = tfdt ? (buf[tfdt.body] ? u64(buf, tfdt.body + 4) : u32(buf, tfdt.body + 4)) : 0;
+        let cursor = base;
+        for (const trun of all(buf, traf, "trun")) {
+          const ver = buf[trun.body], f = u32(buf, trun.body) & 0xffffff; let q = trun.body + 4;
+          const count = u32(buf, q); q += 4;
+          let off; if (f & 1) { off = i32(buf, q); q += 4; }
+          let firstFlags; if (f & 4) { firstFlags = u32(buf, q); q += 4; }
+          const start = off !== undefined ? base + off : cursor;
+          let total = 0;
+          for (let i = 0; i < count; i++) {
+            const dur = f & 0x100 ? u32(buf, q) : dDur; if (f & 0x100) q += 4;
+            const size = f & 0x200 ? u32(buf, q) : dSize; if (f & 0x200) q += 4;
+            let fl = dFlags; if (f & 0x400) { fl = u32(buf, q); q += 4; } else if (i === 0 && firstFlags !== undefined) fl = firstFlags;
+            let cts = 0; if (f & 0x800) { cts = ver ? i32(buf, q) : u32(buf, q); q += 4; }
+            total += size; cursor = start + total;
+            if (!t) continue;
+            t.durs.push(dur); t.sizes.push(size); t.cts.push(cts);
+            if (cts) { t.anyCts = true; if (cts < 0) t.negCts = true; }
+            if (t.n < 64 && cts < t.minCts) t.minCts = cts;
+            if (!((fl >> 16) & 1)) t.sync.push(t.n + 1);
+            t.n++;
+          }
+          if (start + total > buf.length) throw new Error("Corrupt media segment (truncated).");
+          if (t && total) { t.chunks.push({ off: this.pos, n: count }); await this._w(buf.subarray(start, start + total)); }
+        }
+        prevEnd = cursor;
+      }
+    }
+  }
+
+  async finish() {
+    const tracks = this.tracks.filter(t => t.n > 0);
+    if (!tracks.length) throw new Error("No media samples were downloaded.");
+    const MT = 1000, now = 0;
+    // timeline: put earliest presentation time at 0, keep A/V offset via empty edits
+    for (const t of tracks) {
+      t.minC = Number.isFinite(t.minCts) ? Math.max(0, t.minCts) : 0;
+      t.total = t.durs.reduce((a, b) => a + b, 0);
+      t.pts0 = ((t.firstDts || 0) + t.minC) / t.timescale;
+    }
+    const T0 = Math.min(...tracks.map(t => t.pts0));
+    let movieDur = 0;
+    const traks = tracks.map(t => {
+      const delay = Math.round((t.pts0 - T0) * MT), body = Math.round((t.total - t.minC) / t.timescale * MT);
+      const edits = []; if (delay > 0) edits.push([delay, -1]); edits.push([body, t.minC]);
+      const dur = delay + body; movieDur = Math.max(movieDur, dur);
+      const isV = t.handler === "vide";
+      const tkhd = full("tkhd", 0, 3, U32(now, now, t.id, 0, dur), new Uint8Array(8), U16(0, 0, isV ? 0 : 0x100, 0), MATRIX, t.wh.length === 8 ? t.wh : new Uint8Array(8));
+      const elst = full("elst", 0, 0, U32(edits.length), ...edits.map(([d, m]) => concat([U32(d), I32(m), U32(0x10000)])));
+      const big = t.total > 0xffffffff;
+      const mdhd = big ? full("mdhd", 1, 0, U64(0), U64(0), U32(t.timescale), U64(t.total), t.lang, U16(0))
+        : full("mdhd", 0, 0, U32(now, now, t.timescale, t.total), t.lang, U16(0));
+      const hdlr = t.hdlr || full("hdlr", 0, 0, U32(0), enc.encode(isV ? "vide" : "soun"), new Uint8Array(12), enc.encode(isV ? "VideoHandler\0" : "SoundHandler\0"));
+      const mhd = t.mhd || (isV ? full("vmhd", 0, 1, U16(0, 0, 0, 0)) : full("smhd", 0, 0, U16(0, 0)));
+      const dinf = t.dinf || mk("dinf", full("dref", 0, 0, U32(1), full("url ", 0, 1)));
+      // sample tables
+      const rle = (arr, same = (a, b) => a === b) => { const r = []; for (const v of arr) { const l = r[r.length - 1]; if (l && same(l[1], v)) l[0]++; else r.push([1, v]); } return r; };
+      const stts = full("stts", 0, 0, (a => { const r = rle(t.durs); return concat([U32(r.length), ...r.map(([c, d]) => U32(c, d))]); })());
+      let ctts = null;
+      if (t.anyCts) { const r = rle(t.cts); ctts = full("ctts", t.negCts ? 1 : 0, 0, U32(r.length), ...r.map(([c, d]) => concat([U32(c), I32(d)]))); }
+      let stss = null;
+      if (isV && t.sync.length && t.sync.length < t.n) stss = full("stss", 0, 0, U32(t.sync.length), U32A(t.sync));
+      const spc = []; let lastN = -1, ci = 0;
+      for (const c of t.chunks) { ci++; if (c.n !== lastN) { spc.push([ci, c.n]); lastN = c.n; } }
+      const stsc = full("stsc", 0, 0, U32(spc.length), ...spc.map(([a, b]) => U32(a, b, 1)));
+      const stsz = full("stsz", 0, 0, U32(0, t.n), U32A(t.sizes));
+      const co64 = this.pos > 0xfffffff0;
+      const stco = co64 ? full("co64", 0, 0, U32(t.chunks.length), ...t.chunks.map(c => U64(c.off))) : full("stco", 0, 0, U32(t.chunks.length), U32A(t.chunks.map(c => c.off)));
+      const stbl = mk("stbl", t.stsd, stts, ...(ctts ? [ctts] : []), ...(stss ? [stss] : []), stsc, stsz, stco);
+      return mk("trak", tkhd, mk("edts", elst), mk("mdia", mdhd, hdlr, mk("minf", mhd, dinf, stbl)));
+    });
+    const mvhd = full("mvhd", 0, 0, U32(now, now, MT, movieDur, 0x10000), U16(0x100, 0), new Uint8Array(8), MATRIX, new Uint8Array(24), U32(tracks.length + 1));
+    const dataEnd = this.pos;
+    await this._w(mk("moov", mvhd, ...traks));
+    await this.sink.patch(this.mdatStart + 8, U64(dataEnd - this.mdatStart));
+    return { duration: movieDur / MT, hasVideo: tracks.some(t => t.handler === "vide"), tracks: tracks.length };
+  }
+}
+
+// Quick look at an init segment: which kinds of tracks does it declare?
+function inspectInit(init) {
+  const moov = [...boxes(init)].find(b => b.type === "moov"); const out = { video: false, audio: false };
+  if (!moov) return out;
+  for (const trak of all(init, moov, "trak")) {
+    const mdia = find(init, trak, "mdia"), hdlr = mdia && find(init, mdia, "hdlr"); if (!hdlr) continue;
+    const h = cc(init, hdlr.body + 8); if (h === "vide") out.video = true; if (h === "soun") out.audio = true;
+  }
+  return out;
+}
+
+return { adtsToTrack, Mp4Muxer, inspectInit };
+})();
+const M_sinks = (() => {
+// Output targets. FileSink streams to disk (File System Access API); BlobSink buffers in memory.
+class BlobSink {
+  constructor() { this.chunks = []; this.starts = []; this.size = 0; }
+  async write(u8) { this.starts.push(this.size); this.chunks.push(u8); this.size += u8.length; }
+  async patch(off, data) {
+    for (let i = this.chunks.length - 1; i >= 0; i--) if (this.starts[i] <= off) {
+      const c = this.chunks[i].slice(); c.set(data, off - this.starts[i]); this.chunks[i] = c; return;
+    }
+  }
+  async close() {}
+  blob(type) { return new Blob(this.chunks, { type }); }
+}
+class FileSink {
+  constructor(writable) { this.w = writable; }
+  write(u8) { return this.w.write(u8); }
+  patch(off, data) { return this.w.write({ type: "write", position: off, data }); }
+  close() { return this.w.close(); }
+  abort() { return this.w.abort?.().catch(() => {}); }
+}
+function saveBlob(blob, name) {
+  const a = document.createElement("a"), u = URL.createObjectURL(blob);
+  a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 120000);
+}
+const canStreamToDisk = () => typeof window !== "undefined" && "showSaveFilePicker" in window;
+
+// Must be called directly from a click handler (needs user activation).
+// Returns { open(name, ext, mime) -> {sink, finish()} } where finish() delivers the file.
+async function chooseTarget({ jobs, suggestedName, ext, mime }) {
+  const mimeOf = e => (e === "mp4" ? "video/mp4" : e === "m4a" ? "audio/mp4" : e === "ts" ? "video/mp2t" : e === "mp3" ? "audio/mpeg" : e === "aac" ? "audio/aac" : "application/octet-stream");
+  if (jobs > 1 && "showDirectoryPicker" in window) {
+    const dir = await window.showDirectoryPicker({ mode: "readwrite" });
+    return { streaming: true, where: dir.name, async open(name, e) {
+      const fh = await dir.getFileHandle(name, { create: true });
+      const sink = new FileSink(await fh.createWritable());
+      return { sink, name, async finish() { await sink.close(); }, async discard() { await sink.abort(); } };
+    } };
+  }
+  if (jobs === 1 && "showSaveFilePicker" in window) {
+    const fh = await window.showSaveFilePicker({ suggestedName: `${suggestedName}.${ext}`, types: [{ description: ext.toUpperCase(), accept: { [mime || mimeOf(ext)]: [`.${ext}`] } }] });
+    return { streaming: true, where: fh.name, async open(name) {
+      const sink = new FileSink(await fh.createWritable());
+      return { sink, name: fh.name, async finish() { await sink.close(); }, async discard() { await sink.abort(); } };
+    } };
+  }
+  return { streaming: false, where: "Downloads", async open(name, e) {
+    const sink = new BlobSink();
+    return { sink, name, async finish() { saveBlob(sink.blob(mime || mimeOf(e)), name); }, async discard() {} };
+  } };
+}
+
+return { BlobSink, FileSink, saveBlob, canStreamToDisk, chooseTarget };
+})();
+const M_hls_download = (() => {
+// HLS analysis + download engine. All work happens in the browser; the server only proxies bytes.
+// `load(url, {range, signal}) -> Uint8Array` is injected so this module has no DOM/server dependency.
+const { parseMaster, parseMedia, isMasterText, looksLikeM3u8 } = M_m3u8;
+const { Mp4Muxer, adtsToTrack, inspectInit } = M_mp4;
+const { sleep } = M_util;
+
+const dec = new TextDecoder();
+const abortErr = () => new DOMException("Aborted", "AbortError");
+
+async function loadText(load, url, signal) {
+  const t = dec.decode(await retry(() => load(url, { signal }), 2, signal));
+  if (!looksLikeM3u8(t)) throw new Error("The URL did not return an HLS playlist (#EXTM3U missing).");
+  return t;
+}
+async function retry(fn, retries, signal) {
+  for (let a = 0; ; a++) {
+    try { return await fn(); }
+    catch (e) {
+      if (e?.name === "AbortError" || signal?.aborted) throw e;
+      if (a >= retries || [400, 401, 403, 404, 410].includes(e?.status)) throw e;
+      await sleep(400 * 2 ** a, signal);
+    }
+  }
+}
+
+// ---- top-level analysis ------------------------------------------------------------------
+async function analyze(load, url, signal) {
+  const text = await loadText(load, url, signal);
+  if (isMasterText(text)) {
+    const m = parseMaster(text, url);
+    return { type: "master", url, variants: m.variants, audio: m.media.filter(x => x.type === "AUDIO"), subtitles: m.media.filter(x => x.type === "SUBTITLES") };
+  }
+  return { type: "media", url, playlist: parseMedia(text, url) };
+}
+
+function sniff(b) {
+  if (!b || b.length < 8) return "unknown";
+  const t = String.fromCharCode(b[4], b[5], b[6], b[7]);
+  if (["ftyp", "styp", "moof", "sidx", "moov"].includes(t)) return "fmp4";
+  if (b[0] === 0x47 && (b.length < 189 || b[188] === 0x47)) return "ts";
+  if (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return "aac"; // ID3-prefixed audio, refined in probe
+  if (b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return "aac";
+  if (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) return "mp3";
+  return "unknown";
+}
+
+// ---- segment fetch + AES-128 ---------------------------------------------------------------
+function makeCtx(load, signal) { return { load, signal, keys: new Map() }; }
+function seqIv(seq) { const iv = new Uint8Array(16); new DataView(iv.buffer).setUint32(12, seq >>> 0); return iv; }
+async function decrypt(ctx, key, seq, bytes) {
+  if (!globalThis.crypto?.subtle) throw new Error("AES-128 streams need HTTPS or localhost (WebCrypto is unavailable here).");
+  let ck = ctx.keys.get(key.url);
+  if (!ck) {
+    ck = (async () => {
+      const raw = await retry(() => ctx.load(key.url, { signal: ctx.signal }), 2, ctx.signal);
+      if (raw.length !== 16) throw new Error("Could not fetch the encryption key (the key server refused or returned the wrong data).");
+      return crypto.subtle.importKey("raw", raw, "AES-CBC", false, ["decrypt"]);
+    })(); ctx.keys.set(key.url, ck);
+  }
+  try { return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-CBC", iv: key.iv || seqIv(seq) }, await ck, bytes)); }
+  catch { throw new Error("Segment decryption failed (wrong key or corrupt segment)."); }
+}
+async function getPiece(ctx, item, retries = 3) {
+  const bytes = await retry(() => ctx.load(item.url, { range: item.range, signal: ctx.signal }), retries, ctx.signal);
+  return item.key ? decrypt(ctx, item.key, item.seq, bytes) : bytes;
+}
+
+// ---- TS → fMP4 through mux.js (if available) -------------------------------------------------
+class TsRemuxer {
+  constructor(muxjs) {
+    this.init = null; this.frags = []; this.err = null;
+    this.t = new muxjs.mp4.Transmuxer({ keepOriginalTimestamps: true, remux: true });
+    this.t.on("data", s => {
+      if (!this.init && s.initSegment?.byteLength) this.init = new Uint8Array(s.initSegment);
+      if (s.data?.byteLength) this.frags.push(new Uint8Array(s.data));
+    });
+    this.t.on("error", e => { this.err = e; });
+  }
+  push(bytes) {
+    this.frags = []; this.t.push(bytes); this.t.flush();
+    if (this.err) throw new Error(`TS conversion failed: ${this.err.message || this.err}`);
+    return this.frags;
+  }
+}
+
+// ---- probing one media playlist ----------------------------------------------------------------
+// Returns everything the UI needs: duration, segment count, container, output extension, problems.
+async function probeMedia(load, url, { signal, muxjs, text } = {}) {
+  const pl = parseMedia(text ?? await loadText(load, url, signal), url);
+  const res = { url, playlist: pl, segments: pl.segments.length, duration: pl.totalDuration, live: !pl.endList, container: "unknown", hasVideo: false, hasAudio: true, ext: "mp4", problem: "" };
+  if (pl.unsupported) { res.problem = `Protected stream (${pl.unsupported}) cannot be downloaded in the browser.`; return res; }
+  if (!pl.segments.length) { res.problem = "Playlist has no segments."; return res; }
+  const ctx = makeCtx(load, signal), first = pl.segments[0];
+  try {
+    if (first.map) {
+      const init = await getPiece(ctx, { ...first.map, seq: first.seq }); const i = inspectInit(init);
+      res.container = "fmp4"; res.hasVideo = i.video; res.hasAudio = i.audio;
+    } else {
+      const bytes = await getPiece(ctx, first); const kind = sniff(bytes); res.container = kind;
+      if (kind === "ts") {
+        if (!muxjs) res.container = "ts-raw";
+        else {
+          const r = new TsRemuxer(muxjs); r.push(bytes);
+          if (r.init) { const i = inspectInit(r.init); res.hasVideo = i.video; res.hasAudio = i.audio; }
+          else res.container = "ts-raw";
+        }
+        if (res.container === "ts-raw") { res.hasVideo = true; }
+      } else if (kind === "aac") { res.hasAudio = true; if (!adtsToTrack(bytes).info) res.container = "unknown"; }
+    }
+  } catch (e) { if (e?.name === "AbortError") throw e; res.problem = `Could not read the first segment: ${e.message}`; return res; }
+  if (res.container === "unknown") res.problem = "Unrecognised segment format.";
+  res.ext = res.container === "ts-raw" ? "ts" : res.container === "mp3" ? "mp3" : res.hasVideo ? "mp4" : "m4a";
+  return res;
+}
+
+// Decide which files to write for a chosen video/media probe (+ optional separate audio probe).
+function planJobs(main, audio) {
+  const jobs = [];
+  const mp4able = p => ["fmp4", "ts", "aac"].includes(p.container);
+  if (mp4able(main)) {
+    const tracks = [main];
+    if (audio && mp4able(audio) && main.hasVideo) tracks.push(audio);
+    jobs.push({ mode: "mp4", ext: main.hasVideo ? "mp4" : "m4a", tracks });
+    if (audio && !tracks.includes(audio) && main.hasVideo) jobs.push({ mode: audio.ext === "m4a" || audio.container === "mp3" ? "raw" : "raw", ext: audio.ext, tracks: [audio], suffix: "audio" });
+  } else jobs.push({ mode: "raw", ext: main.ext, tracks: [main] });
+  return jobs;
+}
+
+// ---- ordered parallel pool ---------------------------------------------------------------------------
+async function orderedPool({ count, concurrency, work, consume, signal }) {
+  const results = new Map(), waiters = []; let next = 0, wi = 0, failed = null;
+  const wake = () => waiters.splice(0).forEach(f => f()), wait = () => new Promise(r => waiters.push(r));
+  signal?.addEventListener("abort", wake);
+  const windowSize = concurrency * 2;
+  const workers = Array.from({ length: Math.min(concurrency, count) }, async () => {
+    while (!failed && !signal?.aborted) {
+      const i = next; if (i >= count) return;
+      if (i - wi >= windowSize) { await wait(); continue; }
+      next++;
+      try { results.set(i, await work(i)); } catch (e) { failed ||= e; }
+      wake();
+    }
+  });
+  try {
+    while (wi < count) {
+      while (!results.has(wi)) { if (failed) throw failed; if (signal?.aborted) throw abortErr(); await wait(); }
+      const r = results.get(wi); results.delete(wi);
+      await consume(wi, r); wi++; wake();
+    }
+  } finally { failed ||= new Error("stopped"); wake(); await Promise.allSettled(workers); }
+}
+
+// ---- running one job ------------------------------------------------------------------------------------
+async function runJob({ load, job, sink, muxjs, signal, onProgress, concurrency = 6 }) {
+  const ctx = makeCtx(load, signal);
+  // flatten segments of all tracks, ordered by timeline so audio and video chunks interleave in the file
+  const items = [];
+  job.tracks.forEach((t, ti) => { let at = 0; t.playlist.segments.forEach(s => { items.push({ ...s, ti, at }); at += s.duration; }); });
+  items.sort((a, b) => a.at - b.at || a.ti - b.ti);
+  const total = items.length; let done = 0, bytes = 0;
+  const report = () => onProgress?.({ done, total, bytes, estTotal: done ? bytes / done * total : 0 });
+  report();
+
+  if (job.mode === "raw") {
+    await orderedPool({ count: total, concurrency, signal, work: i => getPiece(ctx, items[i]),
+      consume: async (_, b) => { await sink.write(b); done++; bytes += b.length; report(); } });
+    return { duration: 0 };
+  }
+
+  const muxer = new Mp4Muxer(sink); await muxer.start();
+  const state = job.tracks.map(() => ({ remux: null, aac: null, ready: false }));
+  for (let ti = 0; ti < job.tracks.length; ti++) {
+    const t = job.tracks[ti];
+    if (t.container === "fmp4") {
+      const m = t.playlist.segments[0].map; if (!m) throw new Error("fMP4 playlist has no EXT-X-MAP init segment.");
+      muxer.addInit(ti, await getPiece(ctx, { ...m, seq: t.playlist.segments[0].seq })); state[ti].ready = true;
+    } else if (t.container === "ts") state[ti].remux = new TsRemuxer(muxjs);
+  }
+  await orderedPool({
+    count: total, concurrency, signal, work: i => getPiece(ctx, items[i]),
+    consume: async (i, b) => {
+      const ti = items[i].ti, t = job.tracks[ti], st = state[ti];
+      if (t.container === "fmp4") await muxer.addFragment(ti, b);
+      else if (t.container === "ts") {
+        const frags = st.remux.push(b);
+        if (!st.ready && st.remux.init) { muxer.addInit(ti, st.remux.init); st.ready = true; }
+        if (frags.length && !st.ready) throw new Error("TS conversion produced no init segment.");
+        for (const f of frags) await muxer.addFragment(ti, f);
+      } else if (t.container === "aac") {
+        if (!st.aac) { const { info } = adtsToTrack(b); if (!info) throw new Error("Invalid AAC segment."); st.aac = muxer.addAacTrack(info); }
+        await muxer.addAdts(st.aac, b);
+      }
+      done++; bytes += b.length; report();
+    },
+  });
+  return muxer.finish();
+}
+
+return { loadText, analyze, probeMedia, planJobs, runJob };
+})();
+const M_player = (() => {
+// Custom player UI around a <video>. Streaming engines (hls.js / Shaka) plug in through an "adapter":
+//   { qualities():[{id,label}], quality(): id|'auto', setQuality(id), autoLabel?():string,
+//     audios():[{id,label}], audio(): id, setAudio(id),
+//     subs():[{id,label}], sub(): id|-1, setSub(id), destroy() }
+const { fmtTime } = M_util;
+
+const $ = id => document.getElementById(id);
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3];
+const icon = (name, cls = "") => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("vanta." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("vanta." + k, JSON.stringify(v)); } catch {} },
+};
+
+class Player {
+  constructor({ onToast = () => {}, onRetry = () => {} } = {}) {
+    this.toast = onToast; this.onRetry = onRetry;
+    this.root = $("player"); this.v = $("video"); this.adapter = null; this.page = null;
+    this.hideT = null; this.clickT = null; this.dragging = false; this.title = "";
+    this.fit = false;
+    this.v.volume = store.get("volume", 1); this.v.muted = store.get("muted", false);
+    this.speed = store.get("speed", 1);
+    this.root.classList.add("empty-on");
+    this.bind();
+    this.syncVolume(); this.syncPlay(); this.syncSpeed();
+    if (!document.pictureInPictureEnabled) $("pipBtn").hidden = true;
+    if (!document.fullscreenEnabled && !this.v.webkitEnterFullscreen) $("fsBtn").hidden = true;
+  }
+
+  // ---------- public ----------
+  setAdapter(a) { this.adapter?.destroy?.(); this.adapter = a || null; this.refreshExtras(); }
+  setTitle(t) { this.title = t; $("uiTitle").textContent = t; this.mediaSession(); }
+  showEmpty(on) { $("empty").hidden = !on; this.root.classList.toggle("empty-on", on); }
+  showError(msg) { $("errorText").textContent = msg; $("error").hidden = false; $("spinner").hidden = true; }
+  clearError() { $("error").hidden = true; }
+  busy(on) { $("spinner").hidden = !on; }
+  reset() {
+    this.setAdapter(null); this.v.pause(); this.v.removeAttribute("src"); this.v.load();
+    this.clearError(); this.busy(false); this.closeMenu(); this.showEmpty(true); this.setTitle("");
+    $("liveBadge").hidden = true; this.paint();
+  }
+  refreshExtras() {
+    const subs = this.adapter?.subs?.() || []; const native = [...this.v.textTracks].filter(t => ["subtitles", "captions"].includes(t.kind));
+    $("ccBtn").hidden = false;
+    $("ccBtn").title = subs.length || native.length ? "Choose subtitles" : "Subtitles (no tracks detected)";
+    $("audioBtn").title = (this.adapter?.audios?.() || []).length ? "Choose audio track" : "Audio tracks (default only)";
+    if (this.page) this.renderMenu(this.page);
+  }
+
+  // ---------- helpers ----------
+  get isLive() { return this.v.duration === Infinity; }
+  range() {
+    const v = this.v;
+    if (Number.isFinite(v.duration)) return { start: 0, end: v.duration };
+    if (v.seekable.length) return { start: v.seekable.start(0), end: v.seekable.end(v.seekable.length - 1) };
+    return { start: 0, end: 0 };
+  }
+  seekTo(t) {
+    const { start, end } = this.range();
+    if (end <= start) return;
+    const target = Math.max(start, Math.min(end, t));
+    // fastSeek asks the browser to seek with low latency (slightly approximate);
+    // fall back to exact currentTime where the API is unavailable.
+    if (typeof this.v.fastSeek === "function") this.v.fastSeek(target);
+    else this.v.currentTime = target;
+  }
+  skip(d) { this.seekTo(this.v.currentTime + d); this.flash(d < 0 ? "back" : "fwd", `${Math.abs(d)} s`); }
+  flash(name, text = "") {
+    const f = $("flash"); f.querySelector("use").setAttribute("href", `#i-${name}`); f.querySelector("span").textContent = text;
+    f.hidden = false; f.classList.remove("go"); void f.offsetWidth; f.classList.add("go");
+    clearTimeout(this.flashT); this.flashT = setTimeout(() => { f.hidden = true; }, 600);
+  }
+  toggle() {
+    if (this.root.classList.contains("empty-on")) return;
+    if (this.v.paused || this.v.ended) { this.v.play().catch(() => {}); this.flash("play"); } else { this.v.pause(); this.flash("pause"); }
+  }
+  setVolume(x) { this.v.volume = Math.max(0, Math.min(1, x)); this.v.muted = this.v.volume === 0; this.flash(this.v.muted ? "mute" : "vol", `${Math.round(this.v.volume * 100)}%`); }
+  toggleMute() { this.v.muted = !this.v.muted; if (!this.v.muted && this.v.volume === 0) this.v.volume = .5; }
+  setSpeed(s) { this.speed = s; this.v.playbackRate = s; store.set("speed", s); this.syncSpeed(); }
+  stepSpeed(dir) { const i = SPEEDS.indexOf(this.speed); const n = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (i < 0 ? 3 : i) + dir))]; this.setSpeed(n); this.flash("play", `${n}×`); }
+  async fullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (this.root.requestFullscreen) await this.root.requestFullscreen();
+      else this.v.webkitEnterFullscreen?.();
+    } catch { this.toast("Fullscreen isn't available here."); }
+  }
+  async pip() {
+    try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else await this.v.requestPictureInPicture(); }
+    catch { this.toast("Picture in picture isn't available for this video."); }
+  }
+  theater() { const on = $("wrap").classList.toggle("wide"); $("theaterBtn").classList.toggle("on", on); }
+  snapshot() {
+    if (!this.v.videoWidth) return;
+    try {
+      const c = document.createElement("canvas"); c.width = this.v.videoWidth; c.height = this.v.videoHeight;
+      c.getContext("2d").drawImage(this.v, 0, 0);
+      c.toBlob(b => {
+        if (!b) return this.toast("Couldn't capture this frame.");
+        const a = document.createElement("a"); a.href = URL.createObjectURL(b);
+        a.download = `${(this.title || "frame").replace(/[^\w.-]+/g, "_")}-${fmtTime(this.v.currentTime).replace(/:/g, "-")}.png`;
+        a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); this.flash("cam", "Saved");
+      }, "image/png");
+    } catch { this.toast("Couldn't capture this frame."); }
+  }
+  toggleSubs() {
+    const subs = this.adapter?.subs?.() || [];
+    if (subs.length) { const cur = this.adapter.sub(); this.adapter.setSub(cur === -1 ? (subs[0].id) : -1); this.flash("cc", cur === -1 ? subs[0].label : "Off"); }
+    else { const tr = [...this.v.textTracks].filter(t => ["subtitles", "captions"].includes(t.kind)); if (!tr.length) return; const on = tr.some(t => t.mode === "showing"); tr.forEach((t, i) => { t.mode = !on && i === 0 ? "showing" : "disabled"; }); this.flash("cc", on ? "Off" : tr[0].label || "On"); }
+    this.paint();
+  }
+
+  // ---------- painting ----------
+  paint() {
+    const v = this.v, { start, end } = this.range(), dur = end - start;
+    const pos = dur > 0 ? (v.currentTime - start) / dur : 0;
+    const p = Math.max(0, Math.min(1, pos)) * 100;
+    $("playedBar").style.width = p + "%"; $("thumb").style.left = p + "%";
+    let b = 0; for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + .5 && v.buffered.end(i) >= v.currentTime) b = v.buffered.end(i);
+    $("bufBar").style.width = (dur > 0 ? Math.min(1, Math.max(0, (b - start) / dur)) * 100 : 0) + "%";
+    const live = this.isLive;
+    $("liveBadge").hidden = !live;
+    $("time").textContent = live ? `−${fmtTime(Math.max(0, end - v.currentTime))}` : `${fmtTime(v.currentTime)} / ${fmtTime(v.duration)}`;
+    const s = $("scrub"); s.setAttribute("aria-valuenow", Math.round(p)); s.setAttribute("aria-valuetext", fmtTime(v.currentTime - start));
+  }
+  syncPlay() {
+    const ended = this.v.ended, paused = this.v.paused;
+    $("playBtn").innerHTML = icon(ended ? "replay" : paused ? "play" : "pause");
+    $("playBtn").title = paused ? "Play (k)" : "Pause (k)"; $("playBtn").setAttribute("aria-label", paused ? "Play" : "Pause");
+    this.root.classList.toggle("paused", paused); this.wake();
+  }
+  syncVolume() {
+    const v = this.v, lvl = v.muted ? 0 : v.volume;
+    $("muteBtn").innerHTML = icon(lvl === 0 ? "mute" : lvl < .5 ? "vol-low" : "vol");
+    $("volume").value = lvl; $("volume").style.setProperty("--v", lvl * 100 + "%");
+    store.set("volume", v.volume || store.get("volume", 1)); store.set("muted", v.muted);
+  }
+  syncSpeed() { this.v.playbackRate = this.speed; $("speedBtn").textContent = `${this.speed}×`; }
+  wake() {
+    this.root.classList.remove("idle"); clearTimeout(this.hideT);
+    if (!this.v.paused && !this.menuOpen && !this.dragging) this.hideT = setTimeout(() => this.root.classList.add("idle"), 2600);
+  }
+  mediaSession() {
+    if (!("mediaSession" in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: this.title || "Vanta" });
+      const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch {} };
+      h("play", () => this.v.play()); h("pause", () => this.v.pause());
+      h("seekbackward", () => this.skip(-10)); h("seekforward", () => this.skip(10));
+      h("seekto", d => this.seekTo(d.seekTime));
+    } catch {}
+  }
+
+  // ---------- menu ----------
+  get menuOpen() { return !$("menu").hidden; }
+  closeMenu() { $("menu").hidden = true; this.page = null; $("gearBtn").classList.remove("on"); this.wake(); }
+  openMenu(page = "root") { $("menu").hidden = false; $("gearBtn").classList.add("on"); this.renderMenu(page); this.wake(); }
+  renderMenu(page) {
+    this.page = page; const m = $("menu"), a = this.adapter;
+    const escape = x => String(x).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'\"':"&quot;", "'":"&#39;"}[c]));
+    const row = (label, val, act, sel) => `<button type="button" data-act="${escape(act)}" class="${sel ? "sel" : ""}"><span class="grow">${escape(label)}</span>${val !== undefined ? `<span class="val">${escape(val)}${icon("next")}</span>` : `${icon("check", "tick")}`}</button>`;
+    const head = t => `<div class="m-head"><button type="button" data-act="root" aria-label="Back" style="width:auto;padding:4px">${icon("prev")}</button>${t}</div>`;
+    const quals = a?.qualities?.() || [], auds = a?.audios?.() || [], subs = a?.subs?.() || [];
+    const nativeSubs = [...this.v.textTracks].filter(t => ["subtitles", "captions"].includes(t.kind));
+    const allSubs = subs.length ? subs : nativeSubs.map((t,i) => ({id:i,label:t.label || t.language || `Track ${i+1}`}));
+    const subCurrent = subs.length ? a.sub() : nativeSubs.findIndex(t => t.mode === "showing");
+    const curQ = a?.quality?.() ?? "auto";
+    const qLabel = curQ === "auto" ? `Auto${a?.autoLabel?.() ? " · " + a.autoLabel() : ""}` : (quals.find(q => String(q.id) === String(curQ))?.label || "Auto");
+    if (page === "root") {
+      m.innerHTML =
+        row("Speed", `${this.speed}×`, "p:speed") +
+        (quals.length ? row("Quality", qLabel, "p:quality") : "") +
+        row("Audio", auds.length ? (auds.find(x => String(x.id) === String(a.audio()))?.label || "Default") : "Default", "p:audio") +
+        row("Subtitles", allSubs.find(x => String(x.id) === String(subCurrent))?.label || "Off", "p:subs") +
+        row("Loop", this.v.loop ? "On" : "Off", "loop") + row("Fill the frame", this.fit ? "On" : "Off", "fit");
+    } else if (page === "speed") {
+      m.innerHTML = head("Speed") + SPEEDS.map(s => row(s === 1 ? "Normal" : `${s}×`, undefined, "s:" + s, s === this.speed)).join("");
+    } else if (page === "quality") {
+      m.innerHTML = head("Quality") + row("Auto", undefined, "q:auto", curQ === "auto") + quals.map(q => row(q.label, undefined, "q:" + q.id, String(q.id) === String(curQ))).join("");
+    } else if (page === "audio") {
+      m.innerHTML = head("Audio") + (auds.length ? auds.map(x => row(x.label, undefined, "a:" + x.id, String(x.id) === String(a.audio()))).join("") : row("Default audio (no alternate tracks)", undefined, "root", true));
+    } else if (page === "subs") {
+      m.innerHTML = head("Subtitles") + row("Off", undefined, "c:-1", subCurrent === -1) + (allSubs.length ? allSubs.map(x => row(x.label, undefined, "c:" + x.id, String(x.id) === String(subCurrent))).join("") : row("No subtitles available", undefined, "root", false));
+    }
+  }
+  menuClick(e) {
+    const b = e.target.closest("button[data-act]"); if (!b) return; const act = b.dataset.act, a = this.adapter;
+    if (act === "root") return this.renderMenu("root");
+    if (act.startsWith("p:")) return this.renderMenu(act.slice(2));
+    if (act === "loop") { this.v.loop = !this.v.loop; store.set("loop", this.v.loop); return this.renderMenu("root"); }
+    if (act === "fit") { this.fit = !this.fit; this.root.classList.toggle("fill", this.fit); return this.renderMenu("root"); }
+    const val = act.slice(2);
+    if (act.startsWith("s:")) this.setSpeed(Number(val));
+    else if (act.startsWith("q:")) a.setQuality(val === "auto" ? "auto" : val);
+    else if (act.startsWith("a:")) a.setAudio(val);
+    else if (act.startsWith("c:")) {
+      if (a?.subs?.().length) a.setSub(Number(val));
+      else [...this.v.textTracks].filter(t => ["subtitles", "captions"].includes(t.kind)).forEach((t,i) => { t.mode = i === Number(val) ? "showing" : "disabled"; });
+    }
+    this.renderMenu("root");
+  }
+
+  // ---------- events ----------
+  bind() {
+    const v = this.v, r = this.root;
+    ["timeupdate", "progress", "durationchange", "seeked", "loadedmetadata"].forEach(e => v.addEventListener(e, () => this.paint()));
+    v.addEventListener("play", () => this.syncPlay()); v.addEventListener("pause", () => this.syncPlay()); v.addEventListener("ended", () => this.syncPlay());
+    v.addEventListener("volumechange", () => this.syncVolume());
+    v.addEventListener("ratechange", () => { if (v.playbackRate !== this.speed) v.playbackRate = this.speed; });
+    v.addEventListener("loadedmetadata", () => { v.playbackRate = this.speed; this.refreshExtras(); });
+    v.addEventListener("waiting", () => this.busy(true)); v.addEventListener("seeking", () => { if (!v.paused) this.busy(true); });
+    ["playing", "canplay", "seeked"].forEach(e => v.addEventListener(e, () => this.busy(false)));
+    v.addEventListener("enterpictureinpicture", () => $("pipBtn").classList.add("on")); v.addEventListener("leavepictureinpicture", () => $("pipBtn").classList.remove("on"));
+    v.textTracks?.addEventListener?.("addtrack", () => this.refreshExtras());
+    document.addEventListener("fullscreenchange", () => { const f = document.fullscreenElement === r; $("fsBtn").innerHTML = icon(f ? "exit" : "full"); });
+
+    $("playBtn").onclick = () => this.toggle(); $("backBtn").onclick = () => this.skip(-10); $("fwdBtn").onclick = () => this.skip(10);
+    $("muteBtn").onclick = () => this.toggleMute();
+    $("volume").oninput = e => { v.volume = Number(e.target.value); v.muted = v.volume === 0; };
+    $("fsBtn").onclick = () => this.fullscreen(); $("pipBtn").onclick = () => this.pip(); $("theaterBtn").onclick = () => this.theater();
+    $("audioBtn").onclick = () => this.menuOpen && this.page === "audio" ? this.closeMenu() : this.openMenu("audio");
+    $("snapBtn").onclick = () => this.snapshot(); $("ccBtn").onclick = () => this.menuOpen && this.page === "subs" ? this.closeMenu() : this.openMenu("subs");
+    $("speedBtn").onclick = () => this.menuOpen && this.page === "speed" ? this.closeMenu() : this.openMenu("speed");
+    $("gearBtn").onclick = () => this.menuOpen ? this.closeMenu() : this.openMenu("root");
+    $("menu").addEventListener("click", e => this.menuClick(e));
+    $("retryBtn").onclick = () => this.onRetry();
+    document.addEventListener("pointerdown", e => { if (this.menuOpen && !e.target.closest("#menu,#gearBtn,#ccBtn,#audioBtn,#speedBtn")) this.closeMenu(); });
+
+    // click = play/pause (delayed so a double click can seek or go fullscreen), double click zones
+    r.addEventListener("click", e => {
+      if (e.target.closest(".dock,.error,.ui-top")) return;
+      if (this.menuOpen) return;
+      clearTimeout(this.clickT); this.clickT = setTimeout(() => this.toggle(), 210);
+    });
+    r.addEventListener("dblclick", e => {
+      if (e.target.closest(".dock,.error")) return; clearTimeout(this.clickT);
+      const x = (e.clientX - r.getBoundingClientRect().left) / r.clientWidth;
+      if (x < .32) this.skip(-10); else if (x > .68) this.skip(10); else this.fullscreen();
+    });
+    ["mousemove", "touchstart", "pointermove", "keydown"].forEach(e => r.addEventListener(e, () => this.wake(), { passive: true }));
+    r.addEventListener("mouseleave", () => { if (!v.paused && !this.menuOpen) this.root.classList.add("idle"); });
+
+    // scrubbing
+    const sc = $("scrub"), ratio = e => { const b = sc.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)); };
+    const tip = e => { const { start, end } = this.range(), x = ratio(e), t = $("tip"); t.textContent = fmtTime(start + (end - start) * x); t.style.left = x * 100 + "%"; };
+    sc.addEventListener("pointermove", e => { tip(e); if (this.dragging) { const { start, end } = this.range(); this.seekTo(start + (end - start) * ratio(e)); } });
+    sc.addEventListener("pointerdown", e => { this.dragging = true; sc.classList.add("drag"); sc.setPointerCapture(e.pointerId); tip(e); const { start, end } = this.range(); this.seekTo(start + (end - start) * ratio(e)); e.stopPropagation(); });
+    const up = () => { this.dragging = false; sc.classList.remove("drag"); this.wake(); };
+    sc.addEventListener("pointerup", up); sc.addEventListener("pointercancel", up);
+    sc.addEventListener("click", e => e.stopPropagation());
+    sc.addEventListener("keydown", e => { if (e.key === "ArrowLeft") { this.skip(-5); e.preventDefault(); e.stopPropagation(); } if (e.key === "ArrowRight") { this.skip(5); e.preventDefault(); e.stopPropagation(); } });
+
+    document.addEventListener("keydown", e => this.key(e));
+  }
+
+  key(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest?.("input:not([type=range]),textarea,select,dialog,[contenteditable],summary")) return;
+    if (e.target.closest?.("button,a") && (e.key === " " || e.key === "Enter")) return; // let focused buttons activate normally
+    if (this.root.classList.contains("empty-on")) return;
+    const k = e.key, v = this.v; let handled = true;
+    if (k === " " || k === "k" || k === "K") this.toggle();
+    else if (k === "j" || k === "J") this.skip(-10);
+    else if (k === "l" || k === "L") this.skip(10);
+    else if (k === "ArrowLeft") this.skip(-5); else if (k === "ArrowRight") this.skip(5);
+    else if (k === "ArrowUp") this.setVolume((v.muted ? 0 : v.volume) + .05); else if (k === "ArrowDown") this.setVolume((v.muted ? 0 : v.volume) - .05);
+    else if (k === "m" || k === "M") this.toggleMute();
+    else if (k === "f" || k === "F") this.fullscreen();
+    else if (k === "t" || k === "T") this.theater();
+    else if (k === "i" || k === "I") this.pip();
+    else if (k === "c" || k === "C") this.toggleSubs();
+    else if (k === "s" || k === "S") this.snapshot();
+    else if (k === "<") this.stepSpeed(-1); else if (k === ">") this.stepSpeed(1);
+    else if (k === "," && v.paused) this.seekTo(v.currentTime - 1 / 30); else if (k === "." && v.paused) this.seekTo(v.currentTime + 1 / 30);
+    else if (/^[0-9]$/.test(k)) { const { start, end } = this.range(); this.seekTo(start + (end - start) * Number(k) / 10); }
+    else if (k === "Home") this.seekTo(0); else if (k === "End") this.seekTo(this.range().end);
+    else if (k === "Escape" && this.menuOpen) this.closeMenu(); else handled = false;
+    if (handled) { e.preventDefault(); this.wake(); }
+  }
+}
+
+return { Player };
+})();
+
+(() => {
+const { Player } = M_player;
+const { analyze, probeMedia, planJobs, runJob } = M_hls_download;
+const { chooseTarget, saveBlob } = M_sinks;
+const { fmtBytes, fmtBitrate, fmtTime, safeName, titleFromUrl } = M_util;
+
+const $ = id => document.getElementById(id);
+const LOCAL = "http://local.invalid/";
+let selectedFile = null, selectedFiles = [], hls = null, shaka = null, active = null; // active = {url, kind, title, local}
+let toastT;
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 4200); }
+const player = new Player({ onToast: toast, onRetry: () => retryMovie() });
+const video = $("video");
+const movieId = decodeURIComponent(location.pathname.split("/").filter(Boolean).at(-1) || "");
+let movie = null, sourceId = null, switching = false, failed = new Set(), wakeTimer = null;
+let autoDownload = new URLSearchParams(location.search).get("download") === "1";
+let loadGeneration = 0, wakeStarted = 0;
+const MAX_FAILOVERS = 12;
+function wake(on, title = "Preparing your movie…") {
+  clearInterval(wakeTimer); $("wakePanel").hidden = !on;
+  if (!on) { wakeStarted=0; return; }
+  $("wakeTitle").textContent = title;
+  if(!wakeStarted) wakeStarted=Date.now();
+  const tick = () => {
+    const seconds = Math.floor((Date.now()-wakeStarted)/1000);
+    $("wakeElapsed").textContent = seconds + "s";
+    $("wakeText").textContent = seconds < 8 ? "Finding the best available server and loading your video." : "Render services may be waking up. Large streams or source checks can take a few minutes.";
+  };
+  tick(); wakeTimer = setInterval(tick, 1000);
+}
+async function getJson(path, options={}) {
+  const r = await fetch(path, { ...options, cache:"no-store", signal:AbortSignal.timeout(200000) });
+  const body = await r.json().catch(()=>null);
+  if (!r.ok || !body?.success) throw Error(body?.message || "Server unavailable ("+r.status+")");
+  return body;
+}
+async function getMovie() {
+  if(movie) return movie;
+  const r=await getJson("/api/catalog/"+encodeURIComponent(movieId));
+  movie=r.data;
+  document.title=movie.title+" • Vanta";
+  $("backMovie").href="/movie/"+encodeURIComponent(movie.id);
+  $("backMovie").textContent="← Movie details";
+  return movie;
+}
+async function retryMovie() {
+  if (switching) return;
+  failed.clear();
+  await selectMovieSource();
+}
+async function handlePlaybackFailure(reason) {
+  if(switching || !sourceId) return;
+  if(sheet.open) return player.showError(reason+" Close the download window before switching servers.");
+  failed.add(sourceId);
+  if(failed.size>=MAX_FAILOVERS){player.showError("No playable source remains. Try again.");return;}
+  toast(reason);
+  await selectMovieSource();
+}
+async function selectMovieSource() {
+  if(switching) return;
+  switching=true;
+  $("switchBtn").disabled=true; $("downloadBtn").disabled=true;
+  const generation=++loadGeneration;
+  sourceId=null; active=null; player.reset();
+  try {
+    wake(true,failed.size?"Trying another server…":"Preparing your movie…");
+    const m=await getMovie();
+    const result=await getJson("/api/play/"+encodeURIComponent(m.id),{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({FSV:[...failed]})
+    });
+    if(generation!==loadGeneration) return;
+    sourceId=result.sourceId;
+    const kind={hls:"hls",dash:"dash",dFile:"file"}[result.srcType];
+    if(!kind) throw Error("Unsupported source type");
+    const source=new URL(result.url);
+    if(!["http:","https:"].includes(source.protocol)) throw Error("Invalid masked URL");
+    $("src").value=source.href;
+    $("srcType").value=kind==="hls"?"m3u8":kind==="dash"?"dash":"mp4";
+    selectedFile=null; selectedFiles=[];
+    active={url:source.href,kind,title:m.title,local:false};
+    player.showEmpty(false); player.setTitle(m.title); $("mediaTitle").textContent=m.title;
+    chipBase=[{hls:"HLS",dash:"DASH",file:"VIDEO"}[kind],"Server "+sourceId];refreshChips();
+    // The detail-page Download button works even if the browser cannot decode the file.
+    const downloadRequested = autoDownload; autoDownload=false;
+    if(downloadRequested){wake(false);$("downloadBtn").disabled=false;openDownload().catch(e=>toast(e.message));}
+    else wake(true,"Loading video…");
+    let limit;
+    try {
+      const load = kind==="hls" ? loadHls(source.href) : kind==="dash" ? loadDash(source.href) : loadDirect(source.href);
+      await Promise.race([load,new Promise((_,reject)=>limit=setTimeout(()=>reject(Error("Video load timed out")),90000))]);
+    } finally { clearTimeout(limit); }
+    wake(false);player.busy(false);$("switchBtn").disabled=false;$("downloadBtn").disabled=false;
+    switching=false;
+
+  } catch(e) {
+    const previous=sourceId;
+    wake(false);player.busy(false);switching=false;
+    if(sheet.open && active){player.showError("Playback is unavailable, but you can continue the download.");$("downloadBtn").disabled=false;$("switchBtn").disabled=false;return;}
+    if(previous&&!failed.has(previous)&&failed.size<MAX_FAILOVERS-1){
+      failed.add(previous);return selectMovieSource();
+    }
+    player.showEmpty(false);player.showError(e.message || "Playback failed. Try again.");
+    $("mediaTitle").textContent=movie?.title || "Video unavailable";
+    $("switchBtn").disabled=!previous;
+  }
+}
+function loadDirect(url){
+  return new Promise((resolve,reject)=>{
+    const onReady=()=>{clean();video.play().catch(()=>{});resolve();};
+    const onError=()=>{clean();reject(Error("Direct file could not be played"));};
+    const timer=setTimeout(()=>{clean();reject(Error("Direct video load timed out"));},85000);
+    const clean=()=>{clearTimeout(timer);video.removeEventListener("loadedmetadata",onReady);video.removeEventListener("error",onError);};
+    video.addEventListener("loadedmetadata",onReady,{once:true});
+    video.addEventListener("error",onError,{once:true});
+    video.src=url;video.load();
+  });
+}
+
+// ------------------------------------------------------------------ helpers
+// Direct playback from the browser. Optional "Proxy prefix": every request is sent as <prefix><encoded url>
+// (e.g. http://localhost:4000/api/stream?url=), for sources that need a server or block CORS.
+const proxyPrefix = () => $("proxy").value.trim();
+function proxyUrl(url) { const p = proxyPrefix(); return p && !url.startsWith(p) ? p + encodeURIComponent(url) : url; }
+const typeOf = name => { const n = String(name || "").split(/[?#]/)[0].toLowerCase(); return n.endsWith(".m3u8") ? "hls" : n.endsWith(".mpd") ? "dash" : n.endsWith(".m3u") ? "m3u" : "file"; };
+const selectedKind = name => {
+  const choice = $("srcType")?.value || "auto";
+  if (choice === "auto") return typeOf(name);
+  if (choice === "m3u8") return "hls";
+  if (choice === "dash") return "dash";
+  if (choice === "m3u") return "m3u";
+  return "file";
+};
+const localPath = f => normPath(f.webkitRelativePath || f.name);
+function normPath(path) { const out = []; for (const part of String(path).replace(/\\/g, "/").split("/")) { if (!part || part === ".") continue; if (part === "..") out.pop(); else out.push(part); } return out.join("/"); }
+const localUrl = f => LOCAL + localPath(f).split("/").map(encodeURIComponent).join("/");
+
+// Byte loader shared by the downloader: remote files go through the pass-through proxy, local ones come from the picked folder.
+function makeLoader() {
+  const files = new Map(selectedFiles.map(f => [localPath(f), f]));
+  return async (url, { range, signal } = {}) => {
+    if (url.startsWith(LOCAL)) {
+      const f = files.get(normPath(decodeURIComponent(new URL(url).pathname)));
+      if (!f) throw Object.assign(new Error(`Missing local file: ${decodeURIComponent(new URL(url).pathname)}`), { status: 404 });
+      const b = range ? f.slice(range.offset, range.offset + range.length) : f;
+      return new Uint8Array(await b.arrayBuffer());
+    }
+    const headers = {}; if (range) headers.Range = `bytes=${range.offset}-${range.offset + range.length - 1}`;
+    const r = await fetch(proxyUrl(url), { headers, signal });
+    if (!r.ok) throw Object.assign(new Error(`${(await r.text().catch(() => "")).slice(0, 140) || "Request failed"} (HTTP ${r.status})`), { status: r.status });
+    const buf = new Uint8Array(await r.arrayBuffer());
+    return range && r.status === 200 ? buf.subarray(range.offset, range.offset + range.length) : buf;
+  };
+}
+
+async function detectKind(url) {
+  const k = typeOf(url); if (k !== "file") return k;
+  try {
+    const ac = new AbortController();
+    const r = await fetch(proxyUrl(url), { headers: { Range: "bytes=0-2047" }, signal: ac.signal });
+    if (!r.ok) throw new Error(`The server answered ${r.status}: ${(await r.text()).slice(0, 160)}`);
+    const type = r.headers.get("content-type") || "";
+    const reader = r.body.getReader(); const { value } = await reader.read(); ac.abort();
+    const head = new TextDecoder().decode((value || new Uint8Array()).subarray(0, 600));
+    if (/^﻿?\s*#EXTM3U/.test(head) || /mpegurl/i.test(type)) return "hls";
+    if (/<MPD[\s>]/.test(head) || /dash\+xml/i.test(type)) return "dash";
+  } catch (e) { if (e.message?.startsWith("The server")) throw e; }
+  return "file";
+}
+
+// ------------------------------------------------------------------ engine adapters
+function hlsAdapter(h) {
+  let manual = "auto";
+  return {
+    qualities: () => h.levels.map((l, i) => ({ id: i, h: l.height, b: l.bitrate })).sort((a, b) => b.h - a.h || b.b - a.b)
+      .map(l => ({ id: l.id, label: l.h ? `${l.h}p` : fmtBitrate(l.b) })),
+    quality: () => manual, autoLabel: () => { const l = h.levels[h.currentLevel]; return l?.height ? `${l.height}p` : ""; },
+    setQuality: id => { manual = id; h.currentLevel = id === "auto" ? -1 : Number(id); },
+    audios: () => h.audioTracks.map((t, i) => ({ id: i, label: t.name || t.lang || `Track ${i + 1}` })), audio: () => h.audioTrack, setAudio: id => { h.audioTrack = Number(id); },
+    subs: () => h.subtitleTracks.map((t, i) => ({ id: i, label: t.name || t.lang || `Track ${i + 1}` })), sub: () => h.subtitleDisplay ? h.subtitleTrack : -1,
+    setSub: id => { id < 0 ? (h.subtitleDisplay = false) : (h.subtitleTrack = id, h.subtitleDisplay = true); },
+    destroy: () => h.destroy(),
+  };
+}
+function shakaAdapter(p) {
+  let manual = "auto";
+  const heights = () => [...new Set(p.getVariantTracks().map(t => t.height).filter(Boolean))].sort((a, b) => b - a);
+  return {
+    qualities: () => heights().map(h => ({ id: h, label: `${h}p` })), quality: () => manual,
+    autoLabel: () => { const t = p.getVariantTracks().find(t => t.active); return t?.height ? `${t.height}p` : ""; },
+    setQuality: id => {
+      manual = id;
+      if (id === "auto") { p.configure({ abr: { enabled: true } }); return; }
+      p.configure({ abr: { enabled: false } });
+      const t = p.getVariantTracks().filter(t => t.height === Number(id)).sort((a, b) => b.bandwidth - a.bandwidth)[0]; if (t) p.selectVariantTrack(t, true);
+    },
+    audios: () => p.getAudioLanguagesAndRoles().map((x, i) => ({ id: i, label: [x.language, x.role].filter(Boolean).join(" · ") || `Track ${i + 1}`, x })),
+    audio: () => { const cur = p.getVariantTracks().find(t => t.active); return Math.max(0, p.getAudioLanguagesAndRoles().findIndex(x => x.language === cur?.language)); },
+    setAudio: id => { const x = p.getAudioLanguagesAndRoles()[Number(id)]; if (x) p.selectAudioLanguage(x.language, x.role); },
+    subs: () => p.getTextTracks().map(t => ({ id: t.id, label: t.label || t.language || `Track ${t.id}` })),
+    sub: () => { if (!p.isTextTrackVisible()) return -1; return p.getTextTracks().find(t => t.active)?.id ?? -1; },
+    setSub: id => { if (id < 0) return void p.setTextTrackVisibility(false); const t = p.getTextTracks().find(t => t.id === Number(id)); if (t) { p.selectTextTrack(t); p.setTextTrackVisibility(true); } },
+    destroy: () => p.destroy().catch(() => {}),
+  };
+}
+
+// ------------------------------------------------------------------ chips
+function setChips(list) { $("chips").replaceChildren(...list.filter(Boolean).map(c=>{const span=document.createElement("span");span.className="chip"+(c.hot?" hot":"");span.textContent=c.t??c;return span;})); }
+let chipBase = [];
+function refreshChips() {
+  const extra = [];
+  if (video.videoWidth) extra.push(`${video.videoWidth}×${video.videoHeight}`);
+  if (video.duration === Infinity) extra.push({ t: "Live", hot: true }); else if (Number.isFinite(video.duration) && video.duration) extra.push(fmtTime(video.duration));
+  setChips([...chipBase, ...extra]);
+}
+["loadedmetadata", "resize", "durationchange"].forEach(e => video.addEventListener(e, refreshChips));
+video.addEventListener("error", () => { if (!active || switching) return; handlePlaybackFailure("Playback failed. Trying another server…"); });
+
+// ------------------------------------------------------------------ playback
+async function buildLocalHlsUrl(playlistFile) {
+  const map = new Map(selectedFiles.map(f => [localPath(f), f])), created = [];
+  const url = b => { const u = URL.createObjectURL(b); created.push(u); return u; };
+  const resolve = (uri, from) => /^https?:\/\//i.test(uri) ? { url: uri } : { path: normPath([...from.split("/").slice(0, -1), ...uri.replace(/\\/g, "/").split("/")].join("/")) };
+  const build = async (file, depth = 0) => {
+    if (depth > 5) throw new Error("HLS playlist nesting is too deep.");
+    const text = await file.text(), path = localPath(file);
+    if (/#EXT-X-KEY:(?!METHOD=NONE)/.test(text)) throw new Error("Encrypted local HLS can't be played. You can still download it.");
+    const out = [];
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line) { out.push(raw); continue; }
+      if (line.startsWith("#EXT-X-MAP:") || line.startsWith("#EXT-X-MEDIA:")) {
+        const m = line.match(/URI="([^"]*)"/); if (!m) { out.push(raw); continue; }
+        const r = resolve(m[1], path); if (r.url) { out.push(raw); continue; }
+        const a = map.get(r.path); if (!a) throw new Error(`Missing local file: ${r.path}`);
+        out.push(raw.replace(/URI="[^"]*"/, `URI="${/\.m3u8?$/i.test(a.name) ? await build(a, depth + 1) : url(a)}"`)); continue;
+      }
+      if (line.startsWith("#")) { out.push(raw); continue; }
+      const r = resolve(line, path); if (r.url) { out.push(raw); continue; }
+      const a = map.get(r.path); if (!a) throw new Error(`Missing local file: ${r.path}. Choose the folder that holds the playlist and all its segments.`);
+      out.push(/\.m3u8?$/i.test(a.name) ? await build(a, depth + 1) : url(a));
+    }
+    return url(new Blob([out.join("\n")], { type: "application/vnd.apple.mpegurl" }));
+  };
+  try { return await build(playlistFile); } catch (e) { created.forEach(URL.revokeObjectURL); throw e; }
+}
+
+function loadHls(source) {
+  return new Promise((resolve, reject) => {
+    if (window.Hls && Hls.isSupported()) {
+      const h = hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        maxBufferLength: 12,
+        maxMaxBufferLength: 24,
+        backBufferLength: 30,
+        // Keep the forward buffer modest so a seek does not wait behind a long
+        // prefetch queue; hls.js will request fragments around the new playhead.
+        // Force every HLS request (master/variant/audio/subtitle playlists,
+        // keys and media segments) through our same-origin backend proxy.
+        xhrSetup: (xhr, requestUrl) => {
+          if (!proxyPrefix()) return;
+          const resolved = new URL(requestUrl, window.location.href);
+          if (resolved.origin !== window.location.origin) xhr.open("GET", proxyUrl(resolved.href), true);
+        }
+      });
+      const ad = hlsAdapter(h); player.setAdapter({ ...ad, destroy: () => { h.destroy(); if (hls === h) hls = null; } });
+      let recovered = 0, settled = false;
+      h.on(Hls.Events.MANIFEST_PARSED, () => { settled = true; player.refreshExtras(); video.play().catch(() => {}); resolve(); });
+      h.on(Hls.Events.LEVEL_SWITCHED, () => { if (player.menuOpen) player.renderMenu(player.page); });
+      [Hls.Events.AUDIO_TRACKS_UPDATED, Hls.Events.SUBTITLE_TRACKS_UPDATED].forEach(e => h.on(e, () => player.refreshExtras()));
+      h.on(Hls.Events.ERROR, (_e, d) => {
+        if (!d.fatal) return;
+        if (d.type === Hls.ErrorTypes.MEDIA_ERROR && recovered++ < 2) return h.recoverMediaError();
+        if (d.type === Hls.ErrorTypes.NETWORK_ERROR && settled && recovered++ < 2) return h.startLoad();
+        const code = d.response?.code;
+        const msg = code ? `The server refused the stream (HTTP ${code}). If the site needs them, the site may block browsers (CORS/Referer) - set a Proxy prefix under Advanced.` : `Stream error: ${d.details}.`;
+        if (hls !== h) return; if (!settled) reject(new Error(msg)); else handlePlaybackFailure("Stream failed. Trying another server…");
+      });
+      h.loadSource(source); h.attachMedia(video);
+    } else if (video.canPlayType("application/vnd.apple.mpegurl")) { video.src = source; video.play().catch(() => {}); resolve(); }
+    else reject(new Error("HLS playback isn't supported here. hls.js didn't load — check your internet connection."));
+  });
+}
+async function loadDash(source) {
+  if (!window.shaka) throw new Error("Shaka Player didn't load. Check your internet connection.");
+  window.shaka.polyfill.installAll();
+  if (!window.shaka.Player.isBrowserSupported()) throw new Error("This browser can't play DASH.");
+  const p = shaka = new window.shaka.Player(); await p.attach(video);
+  // DASH manifests, audio/subtitle tracks and media segments must also use
+  // the backend proxy instead of contacting external hosts from the browser.
+  p.getNetworkingEngine().registerRequestFilter((_type, request) => {
+    if (!proxyPrefix()) return;
+    request.uris = request.uris.map(uri => {
+      const resolved = new URL(uri, window.location.href);
+      return resolved.origin === window.location.origin ? uri : proxyUrl(resolved.href);
+    });
+  });
+  player.setAdapter({ ...shakaAdapter(p), destroy: () => { p.destroy().catch(() => {}); if (shaka === p) shaka = null; } });
+  p.addEventListener("error", e => { if (shaka === p && !switching && e.detail?.severity === 2) handlePlaybackFailure("DASH stream failed. Trying another server…"); });
+  p.addEventListener("variantchanged", () => { if (player.menuOpen) player.renderMenu(player.page); });
+  p.addEventListener("trackschanged", () => player.refreshExtras());
+  await p.load(source); player.refreshExtras(); video.play().catch(() => {});
+}
+
+async function loadRemoteM3u(playlistUrl, depth = 0) {
+  if (depth > 5) throw new Error("M3U playlist nesting is too deep.");
+  // Fetch playlist text through the backend proxy; the browser never contacts
+  // the third-party host directly.
+  const response = await fetch(proxyUrl(playlistUrl));
+  if (!response.ok) throw new Error(`Could not read M3U playlist (HTTP ${response.status}).`);
+  const text = await response.text();
+  const entry = text.split(/\r?\n/).map(x => x.trim()).find(x => x && !x.startsWith("#"));
+  if (!entry) throw new Error("This M3U list has no media entries.");
+  const target = new URL(entry, playlistUrl).href;
+  let kind = typeOf(target);
+  if (kind === "file") kind = await detectKind(target);
+  if (kind === "m3u") return loadRemoteM3u(target, depth + 1);
+  const title = titleFromUrl(target);
+  active = { url: target, kind, title, local: false };
+  player.setTitle(title); $("mediaTitle").textContent = title;
+  chipBase = [{ hls: "HLS", dash: "DASH", file: "VIDEO" }[kind] || "VIDEO"]; setChips(chipBase);
+  if (kind === "hls") return loadHls(proxyUrl(target));
+  if (kind === "dash") return loadDash(proxyUrl(target));
+  video.src = proxyUrl(target); await video.play().catch(() => {});
+}
+
+async function loadLocalM3u(file, depth = 0) {
+  if (depth > 5) throw new Error("M3U playlist nesting is too deep.");
+  const entries = (await file.text()).split(/\r?\n/).map(x => x.trim()).filter(x => x && !x.startsWith("#"));
+  if (!entries.length) throw new Error("This M3U list has no entries.");
+  const target = entries[0];
+
+  // A local .m3u can be only a pointer to a hosted stream. Resolve it first,
+  // then make the resolved source the active item so Download uses the real type.
+  if (/^https?:\/\//i.test(target)) {
+    const kind = typeOf(target) === "file" ? await detectKind(target) : typeOf(target);
+    const title = titleFromUrl(target);
+    active = { url: target, kind, title, local: false };
+    player.setTitle(title); $("mediaTitle").textContent = title;
+    chipBase = [{ hls: "HLS", dash: "DASH", file: "VIDEO", m3u: "M3U" }[kind] || "VIDEO"]; setChips(chipBase);
+    if (kind === "hls") return loadHls(proxyUrl(target));
+    if (kind === "dash") return loadDash(proxyUrl(target));
+    if (kind === "m3u") throw new Error("The hosted M3U points to another M3U list. Use its .m3u8 or media URL.");
+    video.src = proxyUrl(target); await video.play().catch(() => {}); return;
+  }
+
+  const path = normPath([...localPath(file).split("/").slice(0, -1), decodeURIComponent(target)].join("/"));
+  const a = selectedFiles.find(f => localPath(f) === path);
+  if (!a) throw new Error(`M3U entry not found: ${path}. Choose the folder with the playlist and its media.`);
+  selectedFile = a;
+  const kind = typeOf(a.name), title = titleFromUrl(a.name);
+  active = { url: "", kind, title, local: true };
+  player.setTitle(title); $("mediaTitle").textContent = title;
+  chipBase = [{ hls: "HLS", dash: "DASH", file: "VIDEO", m3u: "M3U" }[kind] || "VIDEO"]; setChips(chipBase);
+  if (kind === "hls") return loadHls(await buildLocalHlsUrl(a));
+  if (kind === "m3u") return loadLocalM3u(a, depth + 1);
+  if (kind === "dash") throw new Error("A local DASH manifest needs its media files hosted. Use an https:// MPD URL instead.");
+  video.src = URL.createObjectURL(a); await video.play().catch(() => {});
+}
+
+// ------------------------------------------------------------------ download sheet
+const sheet = $("sheet");
+let dlAbort = null;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const shortCodec = c => { const v = /avc1|hvc1|hev1|av01|vp0?9/.exec(c || ""); return v ? ({ avc1: "H.264", hvc1: "H.265", hev1: "H.265", av01: "AV1", vp09: "VP9", vp9: "VP9" }[v[0]]) : ""; };
+const closeIcon = `<svg><use href="#i-x"/></svg>`;
+
+function sheetShell(title, sub) {
+  sheet.innerHTML = `<div class="sh-head"><div><h3 id="sheetTitle">${esc(title)}</h3><p>${esc(sub)}</p></div><button class="ib" id="shX" type="button" aria-label="Close">${closeIcon}</button></div>
+    <div class="sh-body" id="shBody"></div><div class="sh-foot" id="shFoot"></div>`;
+  $("shX").onclick = () => sheet.close();
+}
+sheet.addEventListener("close", () => { dlAbort?.abort(); });
+
+async function openDownload() {
+  const url = $("src").value.trim();
+  if (!active && !selectedFile && !url) return toast("Load a video first, then download it.");
+  const src = active || { url, kind: selectedFile ? typeOf(selectedFile.name) : await detectKind(url).catch(() => "file"), title: titleFromUrl(selectedFile?.name || url), local: !!selectedFile };
+  const where = src.local ? selectedFile.name : src.url;
+  sheetShell("Download", where);
+  if (!sheet.open) sheet.showModal();
+  $("shBody").innerHTML = `<div class="skeleton"></div><div class="skeleton"></div>`;
+  $("shFoot").innerHTML = `<span class="note">Reading the stream…</span>`;
+
+  if (src.kind === "dash") return sheetMessage("DASH downloads aren't supported yet. Playback works, and HLS and direct files can be downloaded.");
+  if (src.kind === "m3u") return sheetMessage("An .m3u list isn't a video. Open the .m3u8 or media URL inside it.");
+  if (src.kind === "file") return directSheet(src);
+  return hlsSheet(src);
+}
+function sheetMessage(msg) { $("shBody").innerHTML = `<p class="hint" style="margin:0">${esc(msg)}</p>`; $("shFoot").innerHTML = `<span class="note"></span><button class="btn" type="button" id="shClose">Close</button>`; $("shClose").onclick = () => sheet.close(); }
+
+// ---- direct files
+async function directSheet(src) {
+  if (src.local) {
+    $("shBody").innerHTML = `<div class="opt sel"><span class="box"><svg><use href="#i-check"/></svg></span><div><div class="t">Original file</div><div class="s">${esc(selectedFile.name)}</div></div><div class="r">${fmtBytes(selectedFile.size)}</div></div>`;
+    $("shFoot").innerHTML = `<span class="note">It's already on your device. This saves a copy.</span><button class="btn primary" id="go" type="button">Save a copy</button>`;
+    $("go").onclick = () => { saveBlob(selectedFile, selectedFile.name); sheet.close(); toast("Saved a copy."); };
+    return;
+  }
+  let size = 0, ext = (src.url.split("?")[0].match(/\.([a-z0-9]{2,4})$/i) || [])[1]?.toLowerCase() || "mp4";
+  try {
+    const r = await fetch(proxyUrl(src.url), { headers: { Range: "bytes=0-0" } });
+    const cr = r.headers.get("content-range"); size = cr ? Number(cr.split("/")[1]) : Number(r.headers.get("content-length") || 0);
+    const ct = r.headers.get("content-type") || ""; r.body?.cancel();
+    if (!/\.([a-z0-9]{2,4})$/i.test(src.url.split("?")[0])) ext = /webm/.test(ct) ? "webm" : /quicktime/.test(ct) ? "mov" : /matroska/.test(ct) ? "mkv" : "mp4";
+  } catch {}
+  const name = safeName(src.title);
+  $("shBody").innerHTML = `<div class="opt sel"><span class="box"><svg><use href="#i-check"/></svg></span><div><div class="t">Original file</div><div class="s">${esc(name)}.${ext}</div></div><div class="r">${size ? fmtBytes(size) : "Size unknown"}</div></div>`;
+  $("shFoot").innerHTML = `<span class="note">Saved exactly as the server sends it.</span><button class="btn primary" id="go" type="button"><svg><use href="#i-dl"/></svg>Start download</button>`;
+  $("go").onclick = async () => {
+    let target; try { target = await chooseTarget({ jobs: 1, suggestedName: name, ext }); } catch (e) { if (e.name === "AbortError") return; return toast(e.message); }
+    runSheetJobs([{ label: `${name}.${ext}`, run: async (sink, onP, signal) => {
+      const r = await fetch(proxyUrl(src.url), { signal }); if (!r.ok) throw new Error(`The server answered ${r.status}.`);
+      const total = Number(r.headers.get("content-length") || size || 0), reader = r.body.getReader(); let got = 0;
+      for (;;) { const { done, value } = await reader.read(); if (done) break; await sink.write(value); got += value.length; onP({ pct: total ? got / total : 0, bytes: got, total }); }
+    }, name: `${name}.${ext}`, ext }], target);
+  };
+}
+
+// ---- HLS
+async function hlsSheet(src) {
+  const ac = dlAbort = new AbortController(), load = makeLoader(), muxjs = window.muxjs;
+  const baseUrl = src.local ? localUrl(selectedFile) : src.url;
+  let info;
+  try { info = await analyze(load, baseUrl, ac.signal); }
+  catch (e) { if (e.name === "AbortError") return; return sheetMessage(`Couldn't read this playlist: ${e.message}`); }
+
+  const rows = [];   // {label, sub, variant, probe, el, sel}
+  let audioGroups = null;
+  if (info.type === "master") {
+    const vs = info.variants; if (!vs.length) return sheetMessage("This master playlist lists no playable qualities.");
+    vs.forEach(v => rows.push({ v, label: v.audioOnly ? "Audio only" : v.height ? `${v.height}p${v.fps > 30 ? Math.round(v.fps) : ""}` : fmtBitrate(v.bandwidth) || "Default", probe: null }));
+    // audio renditions that live in their own playlist
+    const withUri = info.audio.filter(a => a.url); if (withUri.length) audioGroups = withUri;
+  } else rows.push({ v: { url: baseUrl, bandwidth: 0, height: 0, audioOnly: false, codecs: "", audioGroup: "" }, label: "Original quality", probe: null, solo: true, text: null });
+  const playingH = hls && hls.currentLevel >= 0 ? hls.levels[hls.currentLevel]?.height : 0;
+  rows.forEach((r, i) => { r.sel = playingH ? r.v.height === playingH : i === 0; });
+  if (!rows.some(r => r.sel)) rows[0].sel = true;
+
+  let audioPick = ""; // key of chosen audio rendition ("" = default)
+  const audioFor = v => {
+    if (!audioGroups) return null; const g = audioGroups.filter(a => a.group === v.audioGroup); if (!g.length) return null;
+    return g.find(a => audioPick && (a.name + "|" + a.lang) === audioPick) || g.find(a => a.isDefault) || g[0];
+  };
+
+  const audioHtml = () => {
+    if (!audioGroups) return "";
+    const g = [...new Map(audioGroups.map(a => [a.name + "|" + a.lang, a])).values()];
+    if (g.length < 2) return "";
+    const opts = g.map(a => { const k = a.name + "|" + a.lang; return `<option value="${esc(k)}"${audioPick === k ? " selected" : ""}>${esc(a.name)}</option>`; }).join("");
+    return `<div class="sel-audio"><label for="audSel">Audio language</label><select id="audSel">${opts}</select></div>`;
+  };
+  const render = () => {
+    const nSel = rows.filter(r => r.sel).length;
+    $("shBody").innerHTML = (rows.length > 1 ? `<div class="sub-row"><span>${rows.length} qualities available. Pick one or more.</span><span><button class="linkbtn" data-a="all">Select all</button><button class="linkbtn" data-a="none">Clear</button></span></div>` : "") +
+      rows.map((r, i) => {
+        const p = r.probe, bps = r.v.avgBandwidth || r.v.bandwidth, est = p?.duration && bps ? p.duration * bps / 8 : 0;
+        const sub = [shortCodec(r.v.codecs), r.v.bandwidth ? fmtBitrate(bps) : "", p && !p.problem ? (p.live ? "live" : "") : ""].filter(Boolean).join(" · ");
+        const right = !p ? `<span>Checking…</span>` : p.problem ? `<span class="warn">Unavailable</span><small>${esc(p.problem)}</small>` :
+          `<span>${est ? "≈ " + fmtBytes(est) : p.segments + " segments"}</span><small>${p.duration ? fmtTime(p.duration) + " · " : ""}${p.segments} segments${p.live ? " so far" : ""}</small>`;
+        return `<label class="opt${r.sel ? " sel" : ""}${p?.problem ? " bad" : ""}" data-i="${i}"><input type="checkbox" ${r.sel ? "checked" : ""} ${p?.problem ? "disabled" : ""}><span class="box"><svg><use href="#i-check"/></svg></span><div><div class="t">${esc(r.label)}</div><div class="s">${esc(sub || (r.solo ? "Single playlist" : ""))}</div></div><div class="r">${right}</div></label>`;
+      }).join("") +
+      audioHtml();
+    const pending = rows.some(r => r.sel && !r.probe), anyBad = rows.filter(r => r.sel && !r.probe?.problem).length;
+    const total = rows.filter(r => r.sel && r.probe && !r.probe.problem).reduce((s, r) => s + (r.probe.duration * (r.v.avgBandwidth || r.v.bandwidth) / 8 || 0), 0);
+    const big = total > 1.5 * 2 ** 30 && !("showSaveFilePicker" in window);
+    $("shFoot").innerHTML = `<span class="note">${big ? "This is large and your browser keeps downloads in memory. Chrome or Edge can stream it straight to disk." : nSel ? `${nSel} selected${total ? " · ≈ " + fmtBytes(total) : ""}. Audio and video are merged into one MP4.` : "Select at least one quality."}</span><button class="btn primary" id="go" type="button" ${pending || !anyBad ? "disabled" : ""}><svg><use href="#i-dl"/></svg>${pending ? "Checking…" : nSel > 1 ? `Download ${nSel} files` : "Download"}</button>`;
+    $("go").onclick = go;
+  };
+  $("shBody").onchange = e => {
+    if (e.target.id === "audSel") { audioPick = e.target.value; return render(); }
+    const l = e.target.closest(".opt"); if (!l) return; rows[+l.dataset.i].sel = e.target.checked; render();
+  };
+  $("shBody").onclick = e => {
+    const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return;
+    rows.forEach(r => { if (!r.probe?.problem) r.sel = a === "all"; }); render();
+  };
+  render();
+
+  // probe every quality (playlist + first segment) a few at a time
+  let qi = 0; const worker = async () => {
+    while (qi < rows.length && !ac.signal.aborted) {
+      const r = rows[qi++];
+      try { r.probe = await probeMedia(load, r.v.url, { signal: ac.signal, muxjs }); if (r.probe.problem) r.sel = false; }
+      catch (e) { if (e.name === "AbortError") return; r.probe = { problem: e.message, segments: 0, duration: 0 }; r.sel = false; }
+      if (audioGroups && r.probe && !r.probe.problem) { const a = audioFor(r.v); if (a && !audioCache.has(a.url)) { try { audioCache.set(a.url, await probeMedia(load, a.url, { signal: ac.signal, muxjs })); } catch {} } }
+      if (sheet.open && !dlAbortedForRun) render();
+    }
+  };
+  const audioCache = new Map(); let dlAbortedForRun = false;
+  Promise.all([worker(), worker(), worker()]).then(() => { if (!rows.some(r => r.sel) && rows.some(r => r.probe && !r.probe.problem)) { rows.find(r => r.probe && !r.probe.problem).sel = true; } if (sheet.open && !dlAbortedForRun) render(); });
+
+  async function go() {
+    const picked = rows.filter(r => r.sel && r.probe && !r.probe.problem);
+    if (!picked.length) return;
+    const base = safeName(src.title), jobs = [];
+    for (const r of picked) {
+      const a = audioFor(r.v), ap = a ? audioCache.get(a.url) : null;
+      const suffix = rows.length > 1 ? `-${r.label.replace(/\s+/g, "")}` : "";
+      for (const j of planJobs(r.probe, ap && !ap.problem ? ap : null)) jobs.push({ ...j, name: `${base}${suffix}${j.suffix ? "-" + j.suffix : ""}.${j.ext}` });
+    }
+    let target;
+    try { target = await chooseTarget({ jobs: jobs.length, suggestedName: jobs[0].name.replace(/\.[^.]+$/, ""), ext: jobs[0].ext }); }
+    catch (e) { if (e.name === "AbortError") return; return toast(e.message || "Couldn't open the save location."); }
+    dlAbortedForRun = true;
+    runSheetJobs(jobs.map(j => ({
+      label: j.name, name: j.name, ext: j.ext,
+      run: (sink, onP, signal) => runJob({ load, job: j, sink, muxjs, signal, concurrency: 6, onProgress: p => onP({ pct: p.total ? p.done / p.total : 0, bytes: p.bytes, total: p.estTotal }) }),
+    })), target, base);
+  }
+}
+
+// ---- run + show progress for one or more files, sequentially
+async function runSheetJobs(jobs, target) {
+  dlAbort?.abort(); const ac = dlAbort = new AbortController();
+  $("shBody").onchange = $("shBody").onclick = null;
+  $("shBody").innerHTML = jobs.map((j, i) => `<div class="job" id="job${i}"><div class="job-top"><span>${esc(j.label)}</span><span id="jp${i}">Waiting</span></div><div class="bar"><i id="jb${i}"></i></div><div class="job-sub" id="js${i}">${target.streaming ? "Saving to " + esc(target.where) : "Collecting in your browser, then saving to Downloads"}</div></div>`).join("");
+  $("shFoot").innerHTML = `<span class="note" id="shNote"></span><button class="btn" id="shCancel" type="button">Cancel</button>`;
+  $("shCancel").onclick = () => { ac.abort(); };
+  let ok = 0, fail = 0;
+  for (let i = 0; i < jobs.length; i++) {
+    if (ac.signal.aborted) break;
+    const j = jobs[i], card = $("job" + i); let h = null, last = performance.now(), lastB = 0, speed = 0;
+    try {
+      h = await target.open(j.name, j.ext);
+      await j.run(h.sink, p => {
+        const now = performance.now(), dt = (now - last) / 1000;
+        if (dt > .4) { speed = speed ? speed * .7 + (p.bytes - lastB) / dt * .3 : (p.bytes - lastB) / dt; last = now; lastB = p.bytes; }
+        const pct = Math.min(1, p.pct || 0), eta = speed > 0 && p.total ? Math.max(0, (p.total - p.bytes) / speed) : 0;
+        $("jb" + i).style.width = pct * 100 + "%"; $("jp" + i).textContent = `${Math.round(pct * 100)}%`;
+        $("js" + i).textContent = `${fmtBytes(p.bytes)}${speed ? " · " + fmtBytes(speed) + "/s" : ""}${eta ? " · " + fmtTime(eta) + " left" : ""}`;
+      }, ac.signal);
+      await h.finish();
+      card.classList.add("done"); $("jb" + i).style.width = "100%"; $("jp" + i).textContent = "Done"; $("js" + i).textContent = target.streaming ? `Saved to ${target.where}` : "Saved to your Downloads folder"; ok++;
+    } catch (e) {
+      await h?.discard?.(); fail++;
+      if (e.name === "AbortError") { $("jp" + i).textContent = "Cancelled"; $("js" + i).textContent = "Nothing was saved."; break; }
+      card.classList.add("fail"); $("jp" + i).textContent = "Failed"; $("js" + i).textContent = e.message;
+    }
+  }
+  dlAbort = null;
+  $("shNote").textContent = ac.signal.aborted ? "Download cancelled." : fail ? `${ok} saved, ${fail} failed.` : ok > 1 ? `All ${ok} files saved.` : "Saved.";
+  $("shCancel").textContent = "Close"; $("shCancel").onclick = () => sheet.close();
+}
+
+// ------------------------------------------------------------------ catalog playback
+$("downloadBtn").onclick = () => openDownload().catch(e => { sheetMessage(e.message || "Something went wrong."); });
+$("shareBtn").onclick = async () => {
+  const link = new URL(location.pathname, location.origin).href;
+  try { await navigator.clipboard.writeText(link); toast("Shareable link copied."); }
+  catch { window.prompt("Copy this link:", link); }
+};
+$("switchBtn").onclick = () => handlePlaybackFailure("Trying another server…");
+retryMovie();
+
+})();
+
+</script>
+</body>
+</html>

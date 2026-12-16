@@ -1,0 +1,22 @@
+{
+  "MV-992": {
+    "id": "MV-992",
+    "title": "Sehari",
+    "year": "",
+    "description": "",
+    "poster": "https://img.movielinkapp.com/poster_ing32c6dfefb881a3.jpg?v=e3d6034e",
+    "sources": [
+      {
+        "sourceId": 2,
+        "Priority": 2,
+        "serverNameCustom": "Server 1",
+        "serverType": "dFile",
+        "masterUrl": "https://proxy.anibox.my/studio/api/media?id=d3b159712e6750b36f685ced8e6f56ea",
+        "IdentityKey": "iden-1",
+        "embedUrl": "",
+        "isScrapable": false,
+        "mediaId": "MV-992"
+      }
+    ]
+  }
+}
