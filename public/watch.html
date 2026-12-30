@@ -1408,10 +1408,10 @@ async function selectMovieSource() {
     });
     if(generation!==loadGeneration) return;
     sourceId=result.sourceId;
-    const kind={hls:"hls",dash:"dash",dFile:"file"}[result.srcType];
-    if(!kind) throw Error("Unsupported source type");
     const source=new URL(result.url);
     if(!["http:","https:"].includes(source.protocol)) throw Error("Invalid masked URL");
+    const kind=await resolvePlaybackKind(result.srcType,source.href);
+    if(generation!==loadGeneration) return;
     $("src").value=source.href;
     $("srcType").value=kind==="hls"?"m3u8":kind==="dash"?"dash":"mp4";
     selectedFile=null; selectedFiles=[];
@@ -1506,16 +1506,35 @@ function makeLoader() {
 
 async function detectKind(url) {
   const k = typeOf(url); if (k !== "file") return k;
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 8000);
   try {
-    const ac = new AbortController();
     const r = await fetch(proxyUrl(url), { headers: { Range: "bytes=0-2047" }, signal: ac.signal });
-    if (!r.ok) throw new Error(`The server answered ${r.status}: ${(await r.text()).slice(0, 160)}`);
+    if (!r.ok) throw new Error(`The server answered ${r.status}`);
     const type = r.headers.get("content-type") || "";
-    const reader = r.body.getReader(); const { value } = await reader.read(); ac.abort();
+    if (/mpegurl/i.test(type)) return "hls";
+    if (/dash\+xml/i.test(type)) return "dash";
+    if (!r.body) return "file";
+    const reader = r.body.getReader();
+    const { value } = await reader.read();
     const head = new TextDecoder().decode((value || new Uint8Array()).subarray(0, 600));
-    if (/^﻿?\s*#EXTM3U/.test(head) || /mpegurl/i.test(type)) return "hls";
-    if (/<MPD[\s>]/.test(head) || /dash\+xml/i.test(type)) return "dash";
+    if (/^﻿?\s*#EXTM3U/.test(head)) return "hls";
+    if (/<MPD[\s>]/.test(head)) return "dash";
   } catch (e) { if (e.message?.startsWith("The server")) throw e; }
+  finally { clearTimeout(timer); ac.abort(); }
+  return "file";
+}
+
+// Vanta's Auto source detection, adapted to the existing masked-URL flow.
+// Trust explicit HLS/DASH types; otherwise inspect the response, not its extension.
+// A failed probe must not prevent a native direct-file playback attempt.
+async function resolvePlaybackKind(srcType, url) {
+  if (srcType === "hls" || srcType === "dash") return srcType;
+  if (srcType !== "dFile") throw Error("Unsupported source type");
+  try {
+    const detected = await detectKind(url);
+    if (detected === "hls" || detected === "dash") return detected;
+  } catch { /* Native video may still play when an optional probe is refused. */ }
   return "file";
 }
 
@@ -1607,8 +1626,7 @@ function loadHls(source) {
         backBufferLength: 30,
         // Keep the forward buffer modest so a seek does not wait behind a long
         // prefetch queue; hls.js will request fragments around the new playhead.
-        // Force every HLS request (master/variant/audio/subtitle playlists,
-        // keys and media segments) through our same-origin backend proxy.
+        // Masked URLs and media requests retain the existing transport.
         xhrSetup: (xhr, requestUrl) => {
           if (!proxyPrefix()) return;
           const resolved = new URL(requestUrl, window.location.href);

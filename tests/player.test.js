@@ -71,3 +71,38 @@ test('mobile fullscreen requests landscape, unlocks on exit, and supports rotate
   assert.equal(player.horizontalRatio(element,{clientX:15,clientY:120}),0.5);
   await player.fullscreen();assert.ok(!classes.has('landscape-fallback'));assert.equal(unlocked,1);
 });
+
+test('Vanta content detection selects HLS playlists with nonstandard extensions and keeps masked URLs', async () => {
+  const typeStart=playerHtml.indexOf('const typeOf = name =>');
+  const typeEnd=playerHtml.indexOf('\n',typeStart);
+  const detectStart=playerHtml.indexOf('async function detectKind(url)');
+  const detectEnd=playerHtml.indexOf('// ------------------------------------------------------------------ engine adapters',detectStart);
+  const requested=[];
+  let responseType='text/plain', responseBody='#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\nvariant.txt\n', responseStatus=206;
+  const context=vm.createContext({
+    proxyUrl:url=>url, AbortController, TextDecoder, Uint8Array, setTimeout, clearTimeout,
+    fetch: async (url,options)=>{
+      requested.push({url, options});
+      return new Response(responseBody,{status:responseStatus,headers:{'Content-Type':responseType}});
+    }
+  });
+  const resolveKind=vm.runInContext(playerHtml.slice(typeStart,typeEnd)+'\n'+playerHtml.slice(detectStart,detectEnd)+'\nresolvePlaybackKind',context);
+  const masked='https://example.test/api/manifest/opaque/master.txt';
+  assert.equal(await resolveKind('dFile',masked),'hls');
+  assert.equal(requested[0].url,masked);
+  assert.equal(requested[0].options.headers.Range,'bytes=0-2047');
+  assert.equal(requested[0].options.signal.aborted,true);
+  responseBody='#EXTM3U\n#EXTINF:10,\nsegment.woff2\n#EXT-X-ENDLIST\n';
+  assert.equal(await resolveKind('dFile','https://example.test/api/manifest/opaque/image.jpg'),'hls');
+  responseType='application/dash+xml'; responseBody='<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"></MPD>';
+  assert.equal(await resolveKind('dFile','https://example.test/masked/manifest'),'dash');
+  responseType='video/mp4'; responseBody='ordinary non-playlist bytes';
+  assert.equal(await resolveKind('dFile','https://example.test/masked/video'),'file');
+  responseStatus=403;
+  assert.equal(await resolveKind('dFile','https://example.test/masked/video'),'file');
+  const count=requested.length;
+  assert.equal(await resolveKind('hls','https://example.test/masked/no-extension'),'hls');
+  assert.equal(await resolveKind('dash','https://example.test/masked/no-extension'),'dash');
+  assert.equal(requested.length,count);
+  await assert.rejects(resolveKind('embed',masked),/Unsupported source type/);
+});
