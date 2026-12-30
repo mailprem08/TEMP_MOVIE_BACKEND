@@ -61,7 +61,7 @@ test('movie and episode mapping transactions survive restart, preserve config an
   const initialMovies=await json(directory,'movies.json');
   const initialCounters=await json(directory,'idCounters.json');
   const invalid=await admin('/movies','POST',{mediaType:'movie',title:'Invalid',sources:[
-    source('https://valid.example.test/test.mp4'),source('https://valid.example.test/2.mp4',{sourceMapping:{Host:'not-allowed'}})
+    source('https://valid.example.test/test.mp4'),source('https://invalid.example.test/2.mp4',{sourceMapping:{Host:'not-allowed'}})
   ]});
   assert.equal(invalid.status,400);assert.deepEqual(await json(directory,'movies.json'),initialMovies);
   assert.deepEqual(await json(directory,'sourceMapping.json'),mappings);assert.deepEqual(await json(directory,'idCounters.json'),initialCounters);
@@ -73,18 +73,38 @@ test('movie and episode mapping transactions survive restart, preserve config an
     {...second,sourceMapping:{...mappings[k2],'X-Demo':'updated'}},
     {...first,sourceMapping:{...mappings[k1],baseUrl:'https://manual.example.test'}}
   ]});
-  assert.equal(edited.status,200);assert.deepEqual(edited.body.data.sources.map(s=>s.IdentityKey),[k2,k1]);
-  assert.equal((await admin('/mappings')).body.data[k1].baseUrl,'https://manual.example.test');
+  assert.equal(edited.status,200);assert.equal(edited.body.data.sources[0].IdentityKey,k2);
+  const newKey=edited.body.data.sources[1].IdentityKey;assert.notEqual(newKey,k1);
+  const afterEdit=(await admin('/mappings')).body.data;
+  assert.equal(afterEdit[newKey].baseUrl,'https://manual.example.test');
+  assert.deepEqual(afterEdit[k1],mappings[k1]);
+  assert.deepEqual(afterEdit[k2],mappings[k2]); // shared config is never overwritten by movie save
+  const beforeReuse=(await admin('/movies')).body.nextIds.mapping;
+  const reuse=await admin('/movies','POST',{mediaType:'movie',title:'Reuse existing',sources:[
+    source('https://video.example.test:8443/another.mp4'),
+    source('https://video.example.test:8443/third.mp4'),
+    source('https://other.example.test/a.mp4',{sourceMapping:{baseUrl:'https://custom.example.test/path',Referer:'https://ignored.example.test'}})
+  ]});
+  assert.equal(reuse.status,201);
+  assert.deepEqual(reuse.body.data.sources.map(s=>s.IdentityKey),[k1,k1,k2]);
+  assert.equal((await admin('/movies')).body.nextIds.mapping,beforeReuse);
+  assert.deepEqual((await admin('/mappings')).body.data,afterEdit);
   const episode=await admin('/movies','POST',{mediaType:'series',episode:'1',title:'Test episode',sources:[source('https://episodes.example.test/1.mp4')]});
   assert.equal(episode.status,201);
   const episode2=await admin('/movies','POST',{mediaType:'series',seriesBase:episode.body.data.id.split('EP')[0],episode:'2',title:'Test episode 2',sources:[source('https://episodes.example.test/2.mp4')]});
   assert.equal(episode2.status,201);
-  const seq=await Promise.all([1,2,3].map(i=>admin('/movies','POST',{mediaType:'movie',title:'Concurrent '+i,sources:[source('https://concurrent.example.test/'+i)]})));
+  const seq=await Promise.all([1,2,3].map(i=>admin('/movies','POST',{mediaType:'movie',title:'Concurrent '+i,sources:[source('https://concurrent-'+i+'.example.test/a')]})));
   const ids=seq.map(r=>r.body.data.sources[0].IdentityKey); assert.equal(new Set(ids).size,3);
   const highest=ids.map(k=>BigInt(k.slice(5))).sort((a,b)=>a>b?1:-1).at(-1);
   assert.equal((await admin('/mappings/'+k1,'DELETE')).status,409);
-  const manual='iDen-'+(highest+100n);
-  assert.equal((await admin('/mappings/'+manual,'PUT',{baseUrl:'https://manual.example.test',Referer:'',Origin:'',Cookie:''})).status,200);
+  const proposed='iDen-'+(highest+1n).toString().padStart(3,'0');
+  const manualResult=await admin('/mappings','POST',{baseUrl:'https://standalone.example.test',Referer:'',Origin:'',Cookie:''});
+  assert.equal(manualResult.status,201);const manual=manualResult.body.id;assert.equal(manual,proposed);
+  const duplicate=await admin('/mappings','POST',{baseUrl:'https://standalone.example.test/path',Referer:'',Origin:'',Cookie:''});
+  assert.equal(duplicate.status,200);assert.equal(duplicate.body.id,manual);assert.equal(duplicate.body.reused,true);
+  var race=await Promise.all([1,2,3].map(i=>admin('/movies','POST',{mediaType:'movie',title:'Race '+i,sources:[source('https://race.example.test/'+i)]})));
+  assert.equal(new Set(race.map(x=>x.body.data.sources[0].IdentityKey)).size,1);
+  const raceKey=race[0].body.data.sources[0].IdentityKey;
   assert.equal((await admin('/mappings/'+manual,'DELETE')).status,200);
   assert.equal((await admin('/movies/'+id,'DELETE')).status,200);
   assert.ok((await admin('/mappings')).body.data[k1]); // not lost if source/movie deleted
@@ -92,7 +112,7 @@ test('movie and episode mapping transactions survive restart, preserve config an
   refreshFails=true;
   const later=await admin('/movies','POST',{mediaType:'movie',title:'Refresh failure is not data loss',sources:[source('https://safe.example.test/a')]});
   assert.equal(later.status,201);assert.ok(later.body.refresh.every(x=>!x.ok));
-  assert.equal(BigInt(later.body.data.sources[0].IdentityKey.slice(5)),BigInt(manual.slice(5))+1n);
+  assert.equal(BigInt(later.body.data.sources[0].IdentityKey.slice(5)),BigInt(raceKey.slice(5))+1n);
   await restart();assert.ok((await admin('/movies')).body.data[later.body.data.id]);
   assert.ok((await admin('/mappings')).body.data[later.body.data.sources[0].IdentityKey]);
 });
@@ -149,4 +169,30 @@ test('real process kill and restart keeps movie, mapping and next IdentityKey',a
   const maps=await(await fetch(base+'/api/admin/mappings',{headers})).json();
   assert.equal(maps.data[key].baseUrl,'https://demo.example.test');
   assert.equal(BigInt(data.nextIds.mapping.slice(5)),BigInt(key.slice(5))+1n);
+});
+
+test('legacy identities migrate once starting from 001, preserving all mapping data and exact movie links',async t=>{
+  const directory=await mkdtemp(path.join(tmpdir(),'mapping-identity-migration-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const old={'iDen-999':{baseUrl:'https://example.test/custom/',Referer:'https://refer.example.test/',Origin:'',Cookie:'', 'X-Test':'keep'},
+    'iDen-2':{baseUrl:'https://another.example.test',Referer:'',Origin:'',Cookie:''},
+    'iDen-8329':{baseUrl:'https://example.test',Referer:'',Origin:'',Cookie:''}};
+  const films={
+    'MV-001':{id:'MV-001',title:'Legacy',sources:[{...source('https://sample.example.test/clip'),IdentityKey:'iDen-999'},{...source('https://another.example.test/file'),IdentityKey:'not-listed'},{...source('https://orphan.example.test/video'),IdentityKey:'old-orphan'}]}
+  };
+  await writeFile(path.join(directory,'movies.json'),JSON.stringify(films));
+  await writeFile(path.join(directory,'sourceMapping.json'),JSON.stringify(old));
+  await writeFile(path.join(directory,'idCounters.json'),JSON.stringify({movie:'8',mapping:'999999'}));
+  const app=createApp({directory,env:{ADMIN_TOKEN:'fixture'}});
+  await app.locals.storeReady;
+  const maps=await json(directory,'sourceMapping.json'),movies=await json(directory,'movies.json'),counters=await json(directory,'idCounters.json');
+  assert.deepEqual(Object.keys(maps),['iDen-001','iDen-002','iDen-003','iDen-004']);
+  assert.deepEqual(Object.values(maps).slice(0,3),Object.values(old));
+  assert.equal(maps['iDen-004'].baseUrl,'https://orphan.example.test');
+  assert.deepEqual(movies['MV-001'].sources.map(s=>s.IdentityKey),['iDen-001','iDen-002','iDen-004']);
+  assert.deepEqual(movies['MV-001'].sources.map(({IdentityKey,...s})=>s),films['MV-001'].sources.map(({IdentityKey,...s})=>s));
+  assert.equal(counters.mapping,'4');assert.equal(counters.movie,'8');assert.equal(counters.identitySchemaVersion,1);
+  const restart=createApp({directory,env:{ADMIN_TOKEN:'fixture'}});await restart.locals.storeReady;
+  assert.deepEqual(await json(directory,'sourceMapping.json'),maps);assert.deepEqual(await json(directory,'movies.json'),movies);
+  assert.deepEqual(await json(directory,'idCounters.json'),counters);
 });

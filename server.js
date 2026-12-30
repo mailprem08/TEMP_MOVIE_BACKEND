@@ -5,7 +5,7 @@ const express = require('express');
 const cors = require('cors');
 const { createStore } = require('./src/store');
 const { nextId, episodeId, conflictingEpisode } = require('./src/mediaIds');
-const { nextMappingId, preserveMappingHighWater, mappingReferenceCount, attachMappings } = require('./src/sourceMappings');
+const { nextMappingId, preserveMappingHighWater, mappingReferenceCount, attachMappings, migrateIdentityKeys, findMapping, originOf, addMapping } = require('./src/sourceMappings');
 const { createIntegrations } = require('./src/integrations');
 const { invalid, movieId, validMovie, mappingId, validMapping, failedServers } = require('./src/validation');
 
@@ -13,7 +13,7 @@ function createApp(options = {}) {
   const env = options.env || process.env;
   const bundledData = path.join(__dirname, 'data');
   const store = createStore(options.directory || env.DATA_DIR || bundledData, path.join(__dirname, 'seed'),
-    !options.directory && env.DATA_DIR ? bundledData : path.join(__dirname, 'seed'));
+    !options.directory && env.DATA_DIR ? bundledData : path.join(__dirname, 'seed'), migrateIdentityKeys);
   const integrations = createIntegrations(env);
   const allowPublicTestHeaders = env.ALLOW_PUBLIC_TEST_HEADERS === 'true';
   const app = express();
@@ -139,11 +139,27 @@ function createApp(options = {}) {
     res.json({ success:true,saved:true,refresh:await integrations.refreshAll() });
   }));
   admin.get('/mappings', wrap(async (_req,res) => res.json({ success:true,data:await store.read('mappings'),protectedReads:!!env.INTERNAL_API_TOKEN,allowPublicTestHeaders })));
+  admin.post('/mappings', wrap(async (req,res) => {
+    const result = await store.transaction(state => addMapping(state, req.body, env, allowPublicTestHeaders));
+    res.status(result.reused ? 200 : 201).json({ success:true,saved:true,...result,refresh:await integrations.refreshAll() });
+  }));
   admin.put('/mappings/:id', wrap(async (req,res) => {
     const id = mappingId(req.params.id);
     const item = validMapping(req.body, env.INTERNAL_API_TOKEN, allowPublicTestHeaders);
-    await store.transaction(state => { state.mappings[id] = item; preserveMappingHighWater(state); });
-    res.json({ success:true,saved:true,refresh:await integrations.refreshAll() });
+    const result = await store.transaction(state => {
+      if (!Object.hasOwn(state.mappings,id)) {
+        // Compatibility for a legacy client using the next ID preview.
+        if (id !== nextMappingId(state)) throw invalid('Use POST to generate a new IdentityKey',409);
+        return addMapping(state, req.body, env, allowPublicTestHeaders);
+      }
+      const existing = findMapping(state.mappings,item.baseUrl);
+      if (existing && existing !== id && originOf(state.mappings[id].baseUrl) !== originOf(item.baseUrl))
+        throw invalid('This Base URL already has a mapping: '+existing,409);
+      state.mappings[id] = item;
+      preserveMappingHighWater(state);
+      return {id,reused:false};
+    });
+    res.json({ success:true,saved:true,...result,refresh:await integrations.refreshAll() });
   }));
   admin.delete('/mappings/:id', wrap(async (req,res) => {
     const id = mappingId(req.params.id);

@@ -36,7 +36,7 @@ The three runtime JSON files remain compatible with the previous backend:
 - `sourceMapping.json`: complete mappings keyed by IdentityKey.
 - `idCounters.json`: movie, series and mapping high-water marks.
 
-On startup the server loads the JSON files into its local in-memory cache. Existing files are **never replaced with seed files**. Missing files are initialized from the included data/ or seed/ (on a first-time external DATA_DIR mount, the supplied data/ is preferred). The attached ZIP's original data and seed fixtures are unchanged.
+On startup the server loads the JSON files into its local in-memory cache. Existing files are **never replaced with seed files**. Missing files are initialized from the included data/ or seed/ (on a first-time external DATA_DIR mount, the supplied data/ is preferred). Existing mapping values and movie/source fields are unchanged except for IdentityKey references. The included mapping keys are now sequential.
 
 All writes run through one serialized transaction: validate everything; write and fsync a recovery journal; atomically replace all JSON files; fsync; remove the journal; then publish the updated cache. After a crash or server restart, a pending journal is replayed before serving requests. Corrupt JSON fails startup rather than silently replacing data. Do not edit live JSON files outside the admin API; the cache is loaded on startup and writes are serialized for one server instance only.
 
@@ -46,10 +46,10 @@ All writes run through one serialized transaction: validate everything; write an
 
 1. Open Manage → Add movie / series; choose Movie or Series and add one or more video sources.
 2. Paste a Video Source URL, e.g. `https://video.example.com/path/clip.mp4?key=test`. The **Base URL** automatically becomes `https://video.example.com` (protocol, hostname and port if present; no path, query or fragment).
-3. Base URL is editable. A manual edit is retained while changing the source URL in that draft; click **Use source domain** to resume automatic extraction. Referer, Origin, Cookie and custom headers start blank. Existing saved configurations are populated when editing.
-4. Each new inline source gets a server-allocated, sequential `iDen-...` IdentityKey, continuing after the highest existing/memorized numeric identity (including legacy identifiers). The read-only preview can change if another admin saves first. Sources are linked to their mappings by IdentityKey. Existing keys remain valid, and the optional existing-mapping selector can intentionally reuse a standalone mapping. When editing a shared legacy mapping from a movie, changed configuration gets a separate new key so other movies are not affected. Older API clients supplying an explicit IdentityKey without an inline mapping still work.
+3. Base URL is editable. A manual edit is retained while changing the source URL in that draft; click **Use source domain** to resume automatic extraction. If the base origin already exists, the form displays **Already Added**, the existing IdentityKey, base URL and every saved header/custom field. Shared headers are read-only in this form; edit them in Source mappings. Otherwise Referer, Origin, Cookie and custom headers start empty.
+4. IdentityKey is read-only; no dropdown. The server reuses a stored mapping for the same protocol/hostname/port without creating a duplicate or overwriting its existing configuration. New mapping IDs are allocated sequentially, from `iDen-001` onward. Multiple sources can reference a single mapping. A one-time startup migration renumbers old stored mappings in existing order and updates movie references atomically; every original mapping value is preserved, even if several old records share a domain. The exact normalized Base URL wins, otherwise the first matching origin in saved order is used. An orphaned legacy source reference is repaired by domain, or by creating a blank-header mapping from its unchanged URL if no matching record exists. The read-only next-ID preview may change if another admin saves first.
 5. Save movie & mappings commits the movie and mappings together and refreshes the local cache. The Resolver and Stream cache refresh endpoints are then called automatically, for both movie/episode create and update (and delete). Their individual results appear in the UI. The saved JSON is retained even when remote refresh fails; use the separate Source mappings tab's **Refresh both caches** to retry. Startup also attempts a refresh when refresh tokens are configured.
-6. The separate **Source mappings** tab still supports manual add, edit, delete and cache refresh. Movie/source deletion does not automatically delete mapping records; unused mappings can be deleted separately. A mapping used by a movie cannot be deleted until its references are removed. Deleted numeric keys are not reused.
+6. The separate **Source mappings** tab still supports add (automatic ID, reuses an existing domain), edit, delete and cache refresh. Movie/source deletion does not automatically delete mapping records; unused mappings can be deleted separately. A mapping used by a movie cannot be deleted until its references are removed. Deleted numeric keys are not reused.
 
 For a new live scraper with no source URL, enter its Base URL manually. Existing scraper identities are preserved. Keep the original server types, priorities, source ordering, series episode flow, Resolver responses, catalog, playback, downloads and branding.
 
@@ -69,7 +69,8 @@ For a new live scraper with no source URL, enter its Base URL manually. Existing
 | PUT | /api/admin/movies/:id | Update movie/episode + mappings; refresh both caches |
 | DELETE | /api/admin/movies/:id | Delete movie; keep mappings; refresh both caches |
 | GET | /api/admin/mappings | List mappings |
-| PUT | /api/admin/mappings/:id | Add/update mapping, then notify both servers |
+| POST | /api/admin/mappings | Add mapping with automatic ID or reuse existing domain |
+| PUT | /api/admin/mappings/:id | Edit an existing mapping, then notify both servers |
 | DELETE | /api/admin/mappings/:id | Delete mapping, then notify both servers |
 | POST | /api/admin/refresh | Manually notify both server caches |
 
@@ -123,12 +124,12 @@ Content-Type: application/json
 }
 ```
 
-The optional `sourceMapping` object accepts the same flat fields as the standalone mapping API. Blank or omitted baseUrl is filled from the source URL's origin. Do not submit the mapping ID preview as a new IdentityKey; allow the server to assign the key. The response includes `data.sources[].IdentityKey`, `saved: true`, and separate `refresh` results. The Resolver's existing raw `{sources:[...]}` and raw mapping contracts are unchanged; mapping headers are not embedded in movie sources.
+The optional `sourceMapping` object accepts the same flat fields as the standalone mapping API. A matching saved Base URL origin is always reused, even if new header values are submitted with the movie. Blank or omitted baseUrl is filled from the source URL's origin. Do not submit the mapping ID preview as a new IdentityKey; allow the server to assign the key. The response includes `data.sources[].IdentityKey`, `saved: true`, and separate `refresh` results. The Resolver's existing raw `{sources:[...]}` and raw mapping contracts are unchanged; mapping headers are not embedded in movie sources.
 
 ### Mapping and cache refresh
 
 ```http
-PUT /api/admin/mappings/iDen-001
+POST /api/admin/mappings
 Authorization: Bearer YOUR_ADMIN_TOKEN
 Content-Type: application/json
 ```
@@ -156,11 +157,11 @@ Each receives its own bearer token from the backend environment. Requests run co
 5. Set ADMIN_TOKEN, STREAM_SERVER_URL, RESOLVER_SERVER_URL, STREAM_CACHE_REFRESH_TOKEN and RESOLVER_CACHE_REFRESH_TOKEN using your existing service settings. Tokens are **not included**. Set INTERNAL_API_TOKEN only if both dependent services are configured to send it.
 6. Add a small authorized test movie, verify the two cache refresh statuses, restart/redeploy the backend, then check the movie, mappings and next IdentityKey again. Keep periodic off-host backups.
 
-If the host has no persistent disk, a restart or redeploy that replaces the filesystem may still lose data. This cannot be fixed by in-memory cache or JSON alone. Use a persistent-volume service or a durable external database. The app warns on Render startup when DATA_DIR is missing, but does not provision storage for you.
+If the host has no persistent disk, a restart or redeploy that replaces the filesystem may still lose data. This cannot be fixed by in-memory cache or JSON alone. Use a persistent-volume service or a durable external database. The app warns on Render startup when DATA_DIR is missing, but does not provision storage for you. The one-time IdentityKey migration changes old key names, so refresh both dependent service caches after upgrading. Existing masked links with old IdentityKeys should be regenerated by reopening the movie.
 
 ## Verification
 
-Run `npm test`. Tests cover persisted movies and mapping configuration after an actual process kill and restart, journal recovery after an interrupted commit, concurrent sequential mapping IDs, invalid mapping rollback, editable priority, standalone mappings, reference protection, cache refresh requests after commits and failure handling, Resolver response compatibility, branding, and fullscreen orientation behavior. Hosted Render services, real-device playback and actual iOS orientation behavior require your own deployment/device check.
+Run `npm test`. Tests cover persisted movies and mapping configuration after an actual process kill and restart, journal recovery after an interrupted commit, one-time sequential ID migration, concurrency-safe domain reuse, invalid mapping rollback, editable priority, standalone mappings, reference protection, cache refresh requests after commits and failure handling, Resolver response compatibility, branding, and fullscreen orientation behavior. Hosted Render services, real-device playback and actual iOS orientation behavior require your own deployment/device check.
 
 ## Updated management form and player
 

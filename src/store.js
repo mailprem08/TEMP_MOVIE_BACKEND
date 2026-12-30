@@ -33,7 +33,7 @@ async function writeJSON(file, data) {
 
 // Single-process store. One durable write-ahead journal covers all three files.
 // The in-memory cache is published only after the complete transaction is on disk.
-function createStore(directory, seedDirectory, initialDirectory = seedDirectory) {
+function createStore(directory, seedDirectory, initialDirectory = seedDirectory, migrate) {
   const dir = path.resolve(directory);
   const journal = path.join(dir, '.pending-transaction.json');
   let cache, queue = Promise.resolve(), needsRecovery = false;
@@ -54,11 +54,10 @@ function createStore(directory, seedDirectory, initialDirectory = seedDirectory)
   const ready = (async () => {
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
     const recovered = await recover();
-    if (recovered) { cache = recovered; return; }
-    const state = {};
+    const state = recovered || {};
     // Never overwrite existing data, including an intentionally empty JSON file.
     // For a new persistent mount, prefer the supplied existing data to seed data.
-    for (const [key, name] of Object.entries(files)) {
+    if (!recovered) for (const [key, name] of Object.entries(files)) {
       const target = path.join(dir, name);
       try { state[key] = await readJSON(target); }
       catch (e) {
@@ -72,6 +71,10 @@ function createStore(directory, seedDirectory, initialDirectory = seedDirectory)
         await writeJSON(target, initial);
         state[key] = initial;
       }
+    }
+    if (migrate?.(state)) {
+      await writeJSON(journal, {version:1,state});
+      await recover();
     }
     cache = state;
   })();
