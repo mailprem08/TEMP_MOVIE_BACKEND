@@ -25,11 +25,16 @@ function createIntegrations(env) {
         message: r.ok && body?.success === true ? 'Refreshed' : 'Refresh failed' };
     } catch { return { service: name, ok: false, message: 'Service unavailable or timed out' }; }
   }
+  // Serialize refresh rounds; within each round, both services refresh concurrently.
+  // A slower older refresh cannot finish after a newer refresh and restore stale data.
+  let refreshQueue = Promise.resolve();
   function refreshAll() {
-    return Promise.all([
+    const round = refreshQueue.catch(() => {}).then(() => Promise.all([
       notify('resolver', resolver, env.RESOLVER_CACHE_REFRESH_TOKEN),
       notify('stream', stream, env.STREAM_CACHE_REFRESH_TOKEN)
-    ]);
+    ]));
+    refreshQueue = round;
+    return round;
   }
   async function resolve(id, FSV) {
     let r, body;

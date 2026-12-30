@@ -43,6 +43,10 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .player{position:relative;background:#060409;border-radius:var(--r);overflow:hidden;aspect-ratio:16/9;max-height:74vh;width:100%;margin:0 auto;
   box-shadow:0 30px 80px -30px #000c,0 0 0 1px #ffffff12;isolation:isolate;outline:none}
 .player:fullscreen{max-height:none;border-radius:0;aspect-ratio:auto;width:100vw;height:100vh}
+.player-stage{position:absolute;inset:0;overflow:hidden}
+@media (orientation:portrait){
+  .player:fullscreen.landscape-fallback .player-stage{inset:auto;top:50%;left:50%;width:100vh;height:100vw;width:100dvh;height:100dvw;transform:translate(-50%,-50%) rotate(90deg);transform-origin:center}
+}
 .player video{width:100%;height:100%;display:block;object-fit:contain;background:#000}
 .player.fill video{object-fit:cover}
 .player.idle{cursor:none}
@@ -258,6 +262,7 @@ input::placeholder{color:#5f5570}
 
 <main class="wrap" id="wrap">
   <section class="player" id="player" tabindex="0" aria-label="Video player">
+    <div class="player-stage" id="playerStage">
     <video id="video" playsinline preload="metadata"></video>
 
     <div class="empty" id="empty">
@@ -307,6 +312,7 @@ input::placeholder{color:#5f5570}
         </div>
       </div>
     </div>
+    </div><!-- player-stage -->
   </section>
 
   <section class="now">
@@ -1007,7 +1013,7 @@ class Player {
     this.bind();
     this.syncVolume(); this.syncPlay(); this.syncSpeed();
     if (!document.pictureInPictureEnabled) $("pipBtn").hidden = true;
-    if (!document.fullscreenEnabled && !this.v.webkitEnterFullscreen) $("fsBtn").hidden = true;
+    if (!document.fullscreenEnabled && !this.root.webkitRequestFullscreen && !this.v.webkitEnterFullscreen) $("fsBtn").hidden = true;
   }
 
   // ---------- public ----------
@@ -1062,12 +1068,63 @@ class Player {
   toggleMute() { this.v.muted = !this.v.muted; if (!this.v.muted && this.v.volume === 0) this.v.volume = .5; }
   setSpeed(s) { this.speed = s; this.v.defaultPlaybackRate = s; this.v.playbackRate = s; this.syncSpeed(); }
   stepSpeed(dir) { const i = SPEEDS.indexOf(this.speed); const n = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (i < 0 ? 3 : i) + dir))]; this.setSpeed(n); this.flash("play", `${n}×`); }
+  mobileFullscreen() { return matchMedia("(any-pointer: coarse)").matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent); }
+  fullscreenElement() { return document.fullscreenElement || document.webkitFullscreenElement; }
+  async lockLandscape() {
+    if (!this.mobileFullscreen()) return;
+    // The CSS landscape stage works even if the browser or device refuses orientation lock.
+    this.root.classList.add("landscape-fallback");
+    const orientation = screen.orientation;
+    try {
+      if (orientation?.lock) {
+        await orientation.lock("landscape");
+        if (!this.fullscreenElement() && !this.v.webkitDisplayingFullscreen) {
+          orientation.unlock?.();
+          this.root.classList.remove("landscape-fallback");
+        } else this.landscapeLocked = true;
+      }
+    } catch { /* CSS fallback remains active for element fullscreen. */ }
+  }
+  releaseLandscape() {
+    if (this.landscapeLocked) { try { screen.orientation?.unlock?.(); } catch {} }
+    this.landscapeLocked = false;
+    this.root.classList.remove("landscape-fallback");
+  }
+  updateFullscreen() {
+    const active = this.fullscreenElement() === this.root || this.v.webkitDisplayingFullscreen;
+    $("fsBtn").innerHTML = icon(active ? "exit" : "full");
+    if (!active) this.releaseLandscape();
+    else if (this.mobileFullscreen()) this.root.classList.add("landscape-fallback");
+  }
   async fullscreen() {
     try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else if (this.root.requestFullscreen) await this.root.requestFullscreen();
-      else this.v.webkitEnterFullscreen?.();
-    } catch { this.toast("Fullscreen isn't available here."); }
+      if (this.fullscreenElement()) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        await exit?.call(document);
+        this.releaseLandscape();
+      } else if (this.v.webkitDisplayingFullscreen) {
+        this.v.webkitExitFullscreen?.();
+        this.releaseLandscape();
+      } else {
+        const request = this.root.requestFullscreen || this.root.webkitRequestFullscreen;
+        if (request) {
+          try { await request.call(this.root); }
+          catch (err) {
+            if (!this.v.webkitEnterFullscreen) throw err;
+            this.v.webkitEnterFullscreen();
+          }
+        } else if (this.v.webkitEnterFullscreen) this.v.webkitEnterFullscreen();
+        else throw Error("Fullscreen unavailable");
+        await this.lockLandscape();
+        this.updateFullscreen();
+      }
+    } catch { this.releaseLandscape(); this.toast("Fullscreen isn't available here."); }
+  }
+  horizontalRatio(el, event) {
+    const b = el.getBoundingClientRect();
+    const rotated = this.root.classList.contains("landscape-fallback") && this.fullscreenElement() === this.root && matchMedia("(orientation: portrait)").matches;
+    const ratio = rotated ? (event.clientY - b.top) / b.height : (event.clientX - b.left) / b.width;
+    return Math.max(0, Math.min(1, ratio));
   }
   async pip() {
     try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else await this.v.requestPictureInPicture(); }
@@ -1197,7 +1254,11 @@ class Player {
     ["playing", "canplay", "seeked"].forEach(e => v.addEventListener(e, () => this.busy(false)));
     v.addEventListener("enterpictureinpicture", () => $("pipBtn").classList.add("on")); v.addEventListener("leavepictureinpicture", () => $("pipBtn").classList.remove("on"));
     v.textTracks?.addEventListener?.("addtrack", () => this.refreshExtras());
-    document.addEventListener("fullscreenchange", () => { const f = document.fullscreenElement === r; $("fsBtn").innerHTML = icon(f ? "exit" : "full"); });
+    document.addEventListener("fullscreenchange", () => this.updateFullscreen());
+    document.addEventListener("webkitfullscreenchange", () => this.updateFullscreen());
+    v.addEventListener("webkitbeginfullscreen", () => { this.updateFullscreen(); });
+    v.addEventListener("webkitendfullscreen", () => { this.releaseLandscape(); this.updateFullscreen(); });
+    window.addEventListener("pagehide", () => this.releaseLandscape());
 
     $("playBtn").onclick = () => this.toggle(); $("backBtn").onclick = () => this.skip(-10); $("fwdBtn").onclick = () => this.skip(10);
     $("muteBtn").onclick = () => this.toggleMute();
@@ -1219,14 +1280,14 @@ class Player {
     });
     r.addEventListener("dblclick", e => {
       if (this.root.classList.contains("native-controls") || e.target.closest(".dock,.error,.wake-panel")) return; clearTimeout(this.clickT);
-      const x = (e.clientX - r.getBoundingClientRect().left) / r.clientWidth;
+      const x = this.horizontalRatio($("playerStage"), e);
       if (x < .32) this.skip(-10); else if (x > .68) this.skip(10); else this.fullscreen();
     });
     ["mousemove", "touchstart", "pointermove", "keydown"].forEach(e => r.addEventListener(e, () => this.wake(), { passive: true }));
     r.addEventListener("mouseleave", () => { if (!v.paused && !this.menuOpen) this.root.classList.add("idle"); });
 
     // scrubbing
-    const sc = $("scrub"), ratio = e => { const b = sc.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)); };
+    const sc = $("scrub"), ratio = e => this.horizontalRatio(sc, e);
     const tip = e => { const { start, end } = this.range(), x = ratio(e), t = $("tip"); t.textContent = fmtTime(start + (end - start) * x); t.style.left = x * 100 + "%"; };
     const previewSeek=e=>{tip(e);const p=ratio(e)*100;$("playedBar").style.width=p+"%";$("thumb").style.left=p+"%";};
     sc.addEventListener("pointermove", e => { tip(e); if (this.dragging) previewSeek(e); });

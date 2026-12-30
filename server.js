@@ -5,12 +5,15 @@ const express = require('express');
 const cors = require('cors');
 const { createStore } = require('./src/store');
 const { nextId, episodeId, conflictingEpisode } = require('./src/mediaIds');
+const { nextMappingId, preserveMappingHighWater, mappingReferenceCount, attachMappings } = require('./src/sourceMappings');
 const { createIntegrations } = require('./src/integrations');
 const { invalid, movieId, validMovie, mappingId, validMapping, failedServers } = require('./src/validation');
 
 function createApp(options = {}) {
   const env = options.env || process.env;
-  const store = createStore(options.directory || env.DATA_DIR || path.join(__dirname, 'data'), path.join(__dirname, 'seed'));
+  const bundledData = path.join(__dirname, 'data');
+  const store = createStore(options.directory || env.DATA_DIR || bundledData, path.join(__dirname, 'seed'),
+    !options.directory && env.DATA_DIR ? bundledData : path.join(__dirname, 'seed'));
   const integrations = createIntegrations(env);
   const allowPublicTestHeaders = env.ALLOW_PUBLIC_TEST_HEADERS === 'true';
   const app = express();
@@ -37,7 +40,9 @@ function createApp(options = {}) {
   };
   const publicMovie = m => ({ id:m.id,title:m.title,year:m.year,description:m.description,poster:m.poster,sourceCount:m.sources.length });
 
-  app.get('/health', (_req,res) => res.json({ success:true,service:'temporary-movie-backend' }));
+  app.locals.storeReady = store.ready;
+  app.locals.refreshCaches = integrations.refreshAll;
+  app.get('/health', wrap(async (_req,res) => { await store.snapshot(); res.json({ success:true,service:'temporary-movie-backend' }); }));
   app.get('/api/catalog', wrap(async (_req,res) => res.json({ success:true,data:Object.values(await store.read('movies')).map(publicMovie) })));
   app.get('/api/catalog/:id', wrap(async (req,res) => res.json({ success:true,data:publicMovie(await getMovie(movieId(req.params.id))) })));
   app.post('/api/play/:id', wrap(async (req,res) => {
@@ -74,17 +79,17 @@ function createApp(options = {}) {
   const admin = express.Router();
   admin.use(readAuth(env.ADMIN_TOKEN,true));
   admin.get('/movies', wrap(async (_req,res) => {
-    const data = await store.read('movies');
-    const counters = await store.read('counters');
-    res.json({ success:true,data,nextIds:{movie:nextId(data,counters,'movie'),series:nextId(data,counters,'series')} });
+    const state = await store.snapshot();
+    const {movies:data,counters} = state;
+    res.json({ success:true,data,nextIds:{movie:nextId(data,counters,'movie'),series:nextId(data,counters,'series'),mapping:nextMappingId(state)} });
   }));
   // Allocate IDs under the serialized movies write queue, not in the browser.
   admin.post('/movies', wrap(async (req,res) => {
     const { mediaType, episode, seriesBase } = req.body || {};
     if (!['movie','series'].includes(mediaType)) throw invalid('Choose movie or series');
     if (seriesBase != null && mediaType !== 'series') throw invalid('Invalid series selection');
-    const item = await store.change('movies', async data => {
-      const counters = await store.read('counters');
+    const item = await store.transaction(state => {
+      const {movies:data,counters} = state;
       let base;
       if (seriesBase != null) {
         base = String(seriesBase).toUpperCase();
@@ -94,19 +99,18 @@ function createApp(options = {}) {
       }
       const id = mediaType === 'series' ? episodeId(base,episode) : movieId(base);
       if (conflictingEpisode(data,id)) throw invalid('This episode already exists',409);
-      const created = validMovie(id,req.body);
+      const created = attachMappings(state, validMovie(id,req.body), req.body.sources, null, env, allowPublicTestHeaders);
       // Persist the high-water mark so deleted IDs are never allocated again.
-      if (seriesBase == null) await store.change('counters', marks => {
-        marks[mediaType] = BigInt(base.slice(3)).toString();
-      });
+      if (seriesBase == null) counters[mediaType] = BigInt(base.slice(3)).toString();
       data[id] = created;
       return created;
     });
-    res.status(201).json({ success:true,data:item });
+    res.status(201).json({ success:true,data:item,saved:true,refresh:await integrations.refreshAll() });
   }));
   admin.put('/movies/:id', wrap(async (req,res) => {
     const id = movieId(req.params.id);
-    const item = await store.change('movies', data => {
+    const item = await store.transaction(state => {
+      const data = state.movies;
       if (!Object.hasOwn(data,id)) throw invalid('Movie not found; use POST to create',404);
       let target = id;
       const series = /^(SE-\d+)EP(\d+)$/.exec(id);
@@ -116,34 +120,39 @@ function createApp(options = {}) {
         if (BigInt(series[2]) !== BigInt(candidate.split('EP')[1])) target = candidate;
       }
       if (conflictingEpisode(data,target,id)) throw invalid('This episode already exists',409);
-      const updated = validMovie(target,req.body);
+      const updated = attachMappings(state, validMovie(target,req.body), req.body.sources, data[id], env, allowPublicTestHeaders);
       if (target !== id) delete data[id];
       data[target] = updated;
       return updated;
     });
-    res.json({ success:true,data:item });
+    res.json({ success:true,data:item,saved:true,refresh:await integrations.refreshAll() });
   }));
   admin.delete('/movies/:id', wrap(async (req,res) => {
     const id = movieId(req.params.id);
-    await store.change('movies', async data => {
+    await store.transaction(state => {
+      const {movies:data,counters:marks} = state;
       if (!Object.hasOwn(data,id)) throw invalid('Movie not found',404);
-      await store.change('counters', marks => {
-        for (const type of ['movie','series']) marks[type] = (BigInt(nextId(data,marks,type).slice(3))-1n).toString();
-      });
+      for (const type of ['movie','series']) marks[type] = (BigInt(nextId(data,marks,type).slice(3))-1n).toString();
+      preserveMappingHighWater(state);
       delete data[id];
     });
-    res.json({ success:true });
+    res.json({ success:true,saved:true,refresh:await integrations.refreshAll() });
   }));
   admin.get('/mappings', wrap(async (_req,res) => res.json({ success:true,data:await store.read('mappings'),protectedReads:!!env.INTERNAL_API_TOKEN,allowPublicTestHeaders })));
   admin.put('/mappings/:id', wrap(async (req,res) => {
     const id = mappingId(req.params.id);
     const item = validMapping(req.body, env.INTERNAL_API_TOKEN, allowPublicTestHeaders);
-    await store.change('mappings', data => { data[id] = item; });
+    await store.transaction(state => { state.mappings[id] = item; preserveMappingHighWater(state); });
     res.json({ success:true,saved:true,refresh:await integrations.refreshAll() });
   }));
   admin.delete('/mappings/:id', wrap(async (req,res) => {
     const id = mappingId(req.params.id);
-    await store.change('mappings', data => { if (!Object.hasOwn(data,id)) throw invalid('Mapping not found',404); delete data[id]; });
+    await store.transaction(state => {
+      if (!Object.hasOwn(state.mappings,id)) throw invalid('Mapping not found',404);
+      if (mappingReferenceCount(state,id)) throw invalid('Mapping is in use. Remove or change its linked sources first.',409);
+      preserveMappingHighWater(state);
+      delete state.mappings[id];
+    });
     res.json({ success:true,saved:true,refresh:await integrations.refreshAll() });
   }));
   admin.post('/refresh', wrap(async (_req,res) => res.json({ success:true,refresh:await integrations.refreshAll() })));
@@ -179,9 +188,20 @@ if (require.main === module) {
   try { process.loadEnvFile(path.join(__dirname,'.env')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   const port = Number(process.env.PORT || 6969);
   const app = createApp();
-  const server = app.listen(port,'0.0.0.0', () => console.log('Temp Movie Backend listening on port ' + port));
-  let stopping = false;
-  const shutdown = () => { if (stopping) return; stopping=true; server.close(()=>process.exit(0)); setTimeout(()=>process.exit(0),3000).unref(); };
-  for (const sig of ['SIGINT','SIGTERM','SIGHUP']) process.on(sig,shutdown);
+  if (process.env.RENDER && !process.env.DATA_DIR) console.warn('WARNING: Render ephemeral filesystem is not durable. Set DATA_DIR to a mounted persistent disk.');
+  app.locals.storeReady.then(() => {
+    const server = app.listen(port,'0.0.0.0', () => {
+      console.log('Temp Movie Backend listening on port ' + server.address().port);
+      // Recover other services' caches if the previous process stopped just after a commit.
+      if (process.env.RESOLVER_CACHE_REFRESH_TOKEN || process.env.STREAM_CACHE_REFRESH_TOKEN) {
+        app.locals.refreshCaches().then(results => {
+          for (const result of results) console.log('Startup cache refresh:', result.service, result.message);
+        }).catch(() => console.warn('Startup cache refresh failed'));
+      }
+    });
+    let stopping = false;
+    const shutdown = () => { if (stopping) return; stopping=true; server.close(()=>process.exit(0)); setTimeout(()=>process.exit(0),3000).unref(); };
+    for (const sig of ['SIGINT','SIGTERM','SIGHUP']) process.on(sig,shutdown);
+  }).catch(err => { console.error('Data store failed to initialize:', err.message); process.exitCode = 1; });
 }
 module.exports = { createApp };

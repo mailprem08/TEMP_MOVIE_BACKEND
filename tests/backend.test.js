@@ -1,12 +1,15 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdtemp, rm, readFile } = require('node:fs/promises');
+const { mkdtemp, rm, readFile, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { createApp } = require('../server');
 
 test('source IDs are sequential, priorities remain editable, movie and series lookup works', async t => {
   const directory = await mkdtemp(path.join(tmpdir(),'movie-manager-v3-'));
+  // PUT updates existing IDs only; explicitly provision the fixtures used below.
+  await writeFile(path.join(directory,'movies.json'), JSON.stringify(Object.fromEntries(
+    ['MV-123','MV-124','SE-085EP03'].map(id=>[id,{id,title:'Fixture',year:'',description:'',poster:'',sources:[]}]))));
   const app = createApp({ directory, env: { ADMIN_TOKEN:'fixture-token' } });
   const server = await new Promise(resolve => {
     const s=app.listen(0,'127.0.0.1',()=>resolve(s));

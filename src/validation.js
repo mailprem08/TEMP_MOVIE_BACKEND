@@ -36,7 +36,7 @@ function validMovie(id, data) {
     const typeMap = { hls: 'hls', dfile: 'dFile', dash: 'dash', embed: 'embed' };
     const types = String(s.serverType ?? s.type ?? '').split('/').map(t => typeMap[t.trim().toLowerCase()]);
     if (types.some(t => !t) || (!isScrapable && types.length !== 1) || !types.length) throw invalid('Invalid source type');
-    const IdentityKey = text(s.IdentityKey ?? '', 'IdentityKey', 200, isScrapable);
+    const IdentityKey = text(s.IdentityKey ?? '', 'IdentityKey', 200);
     // All source types use the same input and masterUrl field. Accept old
     // embedUrl-only records/API clients as a fallback for embed sources.
     const masterUrl = url(s.masterUrl || s.src || (types.includes('embed') ? s.embedUrl : '') || '', 'Source URL', !isScrapable);

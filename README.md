@@ -30,11 +30,28 @@ Download uses the provided reference player's browser download functionality for
 
 ## Data storage
 
-On first startup, the app initializes `data/movies.json`, `data/idCounters.json` and `data/sourceMapping.json` from the seed directory. The included demo movie retains the supplied MV-002 source fixture. All 26 original mapping identifiers are kept; the two non-empty custom/private header values were blanked in the seed to avoid committing credentials. Add authorized test sources or movies through Manage.
+The three runtime JSON files remain compatible with the previous backend:
 
-All saves replace JSON atomically and are serialized in a single process. Movie data is no longer a constant fixture returned for every ID. Unknown IDs return an empty source list. Series episodes can also be saved under IDs like SE-98EP23; the Resolver's GET /api/videos/SE-98?ep=23 selects that episode.
+- `movies.json`: movies, series episodes, source URLs and their IdentityKey references.
+- `sourceMapping.json`: complete mappings keyed by IdentityKey.
+- `idCounters.json`: movie, series and mapping high-water marks.
 
-On Render, an ephemeral filesystem is not durable across redeploys or instance replacement. For durable storage, attach a persistent disk (on a service/plan that supports it), set DATA_DIR to its mount directory, and use a single instance. Don't commit runtime JSON files containing private URLs or mapping values.
+On startup the server loads the JSON files into its local in-memory cache. Existing files are **never replaced with seed files**. Missing files are initialized from the included data/ or seed/ (on a first-time external DATA_DIR mount, the supplied data/ is preferred). The attached ZIP's original data and seed fixtures are unchanged.
+
+All writes run through one serialized transaction: validate everything; write and fsync a recovery journal; atomically replace all JSON files; fsync; remove the journal; then publish the updated cache. After a crash or server restart, a pending journal is replayed before serving requests. Corrupt JSON fails startup rather than silently replacing data. Do not edit live JSON files outside the admin API; the cache is loaded on startup and writes are serialized for one server instance only.
+
+**Persistent disk is required on hosts with ephemeral filesystems.** JSON durability only protects files on storage that survives container replacement, restart and redeploy. Set DATA_DIR to an actual persistent disk mount (see Render setup below). Back up all three files together; copy the recovery journal too if it exists. Do not commit runtime JSON containing private URLs or header values.
+
+## Movie / series source mapping workflow
+
+1. Open Manage → Add movie / series; choose Movie or Series and add one or more video sources.
+2. Paste a Video Source URL, e.g. `https://video.example.com/path/clip.mp4?key=test`. The **Base URL** automatically becomes `https://video.example.com` (protocol, hostname and port if present; no path, query or fragment).
+3. Base URL is editable. A manual edit is retained while changing the source URL in that draft; click **Use source domain** to resume automatic extraction. Referer, Origin, Cookie and custom headers start blank. Existing saved configurations are populated when editing.
+4. Each new inline source gets a server-allocated, sequential `iDen-...` IdentityKey, continuing after the highest existing/memorized numeric identity (including legacy identifiers). The read-only preview can change if another admin saves first. Sources are linked to their mappings by IdentityKey. Existing keys remain valid, and the optional existing-mapping selector can intentionally reuse a standalone mapping. When editing a shared legacy mapping from a movie, changed configuration gets a separate new key so other movies are not affected. Older API clients supplying an explicit IdentityKey without an inline mapping still work.
+5. Save movie & mappings commits the movie and mappings together and refreshes the local cache. The Resolver and Stream cache refresh endpoints are then called automatically, for both movie/episode create and update (and delete). Their individual results appear in the UI. The saved JSON is retained even when remote refresh fails; use the separate Source mappings tab's **Refresh both caches** to retry. Startup also attempts a refresh when refresh tokens are configured.
+6. The separate **Source mappings** tab still supports manual add, edit, delete and cache refresh. Movie/source deletion does not automatically delete mapping records; unused mappings can be deleted separately. A mapping used by a movie cannot be deleted until its references are removed. Deleted numeric keys are not reused.
+
+For a new live scraper with no source URL, enter its Base URL manually. Existing scraper identities are preserved. Keep the original server types, priorities, source ordering, series episode flow, Resolver responses, catalog, playback, downloads and branding.
 
 ## APIs
 
@@ -48,9 +65,9 @@ On Render, an ephemeral filesystem is not durable across redeploys or instance r
 | GET | /api/videos/SE-98?ep=23 | Episode sources |
 | GET | /api/source-mapping | Raw source mapping object |
 | GET | /api/admin/movies | All movies with sources and next ID previews |
-| POST | /api/admin/movies | Create a movie or series episode; backend assigns the ID |
-| PUT | /api/admin/movies/:id | Update an existing movie or series episode |
-| DELETE | /api/admin/movies/:id | Delete a movie |
+| POST | /api/admin/movies | Create movie/episode + auto mappings; refresh both caches |
+| PUT | /api/admin/movies/:id | Update movie/episode + mappings; refresh both caches |
+| DELETE | /api/admin/movies/:id | Delete movie; keep mappings; refresh both caches |
 | GET | /api/admin/mappings | List mappings |
 | PUT | /api/admin/mappings/:id | Add/update mapping, then notify both servers |
 | DELETE | /api/admin/mappings/:id | Delete mapping, then notify both servers |
@@ -95,10 +112,18 @@ Content-Type: application/json
     "serverType": "dFile",
     "masterUrl": "https://example.com/authorized-demo.mp4",
     "IdentityKey": "",
-    "isScrapable": false
+    "isScrapable": false,
+    "sourceMapping": {
+      "baseUrl": "",
+      "Referer": "",
+      "Origin": "",
+      "Cookie": ""
+    }
   }]
 }
 ```
+
+The optional `sourceMapping` object accepts the same flat fields as the standalone mapping API. Blank or omitted baseUrl is filled from the source URL's origin. Do not submit the mapping ID preview as a new IdentityKey; allow the server to assign the key. The response includes `data.sources[].IdentityKey`, `saved: true`, and separate `refresh` results. The Resolver's existing raw `{sources:[...]}` and raw mapping contracts are unchanged; mapping headers are not embedded in movie sources.
 
 ### Mapping and cache refresh
 
@@ -122,11 +147,20 @@ Each receives its own bearer token from the backend environment. Requests run co
 
 ## Render setup
 
-Update the existing temporary backend repo with these files. Use Node, build `npm ci`, start `npm start`, health path `/health`. Render supplies PORT; bind to 0.0.0.0. Copy the rest of the .env.example settings to Render Environment (replace placeholders). Existing Resolver and Sub Stream Server continue using their current URLs for this backend's /api/videos and /api/source-mapping. Set STREAM_SERVER_URL to the correct hosted Sub Stream Server origin; it must return masked URLs on that same origin.
+**Before replacing the old deployment, back up its current JSON data.** A new ZIP cannot restore files already erased by an ephemeral deployment.
+
+1. Use a Render service that supports a persistent disk. Mount it at `/var/data` (or your chosen absolute mount path).
+2. Configure `DATA_DIR=/var/data` in the Render Environment. The path must be the actual persistent disk mount, not a normal ephemeral folder. Run one backend instance.
+3. Before accepting new uploads, copy your existing `movies.json`, `sourceMapping.json`, `idCounters.json` (and any pending journal) into that mounted directory. Stop the writer while taking a backup. If there is no saved data on the disk, the app initializes it from the included data/ and seed/ files. Do not overwrite a disk that already has live data.
+4. Build: `npm ci`. Start: `npm start`. Health check path: `/health`. Render supplies PORT; the process binds to 0.0.0.0.
+5. Set ADMIN_TOKEN, STREAM_SERVER_URL, RESOLVER_SERVER_URL, STREAM_CACHE_REFRESH_TOKEN and RESOLVER_CACHE_REFRESH_TOKEN using your existing service settings. Tokens are **not included**. Set INTERNAL_API_TOKEN only if both dependent services are configured to send it.
+6. Add a small authorized test movie, verify the two cache refresh statuses, restart/redeploy the backend, then check the movie, mappings and next IdentityKey again. Keep periodic off-host backups.
+
+If the host has no persistent disk, a restart or redeploy that replaces the filesystem may still lose data. This cannot be fixed by in-memory cache or JSON alone. Use a persistent-volume service or a durable external database. The app warns on Render startup when DATA_DIR is missing, but does not provision storage for you.
 
 ## Verification
 
-Run `npm test`. Local mock-server tests cover movie CRUD, JSON persistence after restart, catalog metadata, the Resolver response contract, FSV forwarding, update/delete refresh calls and auth controls. JavaScript syntax checked; full browser playback/download and hosted Render services were not verified here.
+Run `npm test`. Tests cover persisted movies and mapping configuration after an actual process kill and restart, journal recovery after an interrupted commit, concurrent sequential mapping IDs, invalid mapping rollback, editable priority, standalone mappings, reference protection, cache refresh requests after commits and failure handling, Resolver response compatibility, branding, and fullscreen orientation behavior. Hosted Render services, real-device playback and actual iOS orientation behavior require your own deployment/device check.
 
 ## Updated management form and player
 
@@ -138,6 +172,10 @@ Run `npm test`. Local mock-server tests cover movie CRUD, JSON persistence after
 - The direct-file player uses one native video source assignment, waits for canplay, starts at 1x and seeks once when a scrub is released. The Native controls button switches to the browser's own player controls without changing the stream URL. Audio/video synchronization depends on the media and browser; these changes remove application-level playback/seek conflicts but are not a verified fix for every stream.
 - Existing input data is preserved as supplied. Copy your old private .env into the extracted folder (not included in the ZIP). Do not upload actual .env or runtime data/ to a public repository.
 - Additional mock tests: npm test covers ID generation, API source numbering, editable priorities and the direct-file playback event sequence. Actual playback/audio sync was not checked in a browser here.
+
+## Mobile fullscreen
+
+Tap the custom fullscreen button. On mobile the player attempts to lock screen orientation to landscape, then unlocks when leaving fullscreen. If the browser supports element fullscreen but refuses orientation lock, the player rotates its entire video/control stage in portrait viewport and maps touch scrubbing to the rotated coordinates. On browsers that only support native video fullscreen (some iOS Safari versions), the device/browser controls the actual orientation. The original custom/native controls and player functions remain available.
 
 ## Site branding
 

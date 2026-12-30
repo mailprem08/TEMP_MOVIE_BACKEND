@@ -47,5 +47,27 @@ test('form composes movie and series IDs with user-entered numeric part',()=>{
   fields.episode.value='0';
   assert.equal(compose(),'');
   ctx.currentMovie='SE-001EP9';
+  fields.episode.value='9';
   assert.equal(compose(),'SE-001EP9');
+});
+
+test('mobile fullscreen requests landscape, unlocks on exit, and supports rotated scrubbing if lock fails',async()=>{
+  const from=playerHtml.indexOf('  mobileFullscreen() {');
+  const to=playerHtml.indexOf('  async pip() {',from);
+  let locked=[],unlocked=0,classes=new Set();
+  const root={classList:{add:x=>classes.add(x),remove:x=>classes.delete(x),contains:x=>classes.has(x)}};
+  const document={fullscreenElement:null,exitFullscreen:async()=>{document.fullscreenElement=null;}};
+  root.requestFullscreen=async()=>{document.fullscreenElement=root;};
+  const orientation={lock:async mode=>locked.push(mode),unlock:()=>unlocked++};
+  const btn={};
+  const context=vm.createContext({document,screen:{orientation},navigator:{userAgent:'Android'},matchMedia:()=>({matches:true}),$:()=>btn,icon:x=>x});
+  const Player=vm.runInContext('class Player{'+playerHtml.slice(from,to)+'};Player',context);
+  const player=new Player();player.root=root;player.v={};player.toast=()=>assert.fail('unexpected fullscreen failure');
+  await player.fullscreen();assert.deepEqual(locked,['landscape']);assert.equal(btn.innerHTML,'exit');assert.ok(classes.has('landscape-fallback'));
+  await player.fullscreen();assert.equal(unlocked,1);assert.ok(!classes.has('landscape-fallback'));
+  orientation.lock=async()=>{throw Error('not supported');};
+  await player.fullscreen();assert.ok(classes.has('landscape-fallback'));
+  const element={getBoundingClientRect:()=>({left:10,top:20,width:40,height:200})};
+  assert.equal(player.horizontalRatio(element,{clientX:15,clientY:120}),0.5);
+  await player.fullscreen();assert.ok(!classes.has('landscape-fallback'));assert.equal(unlocked,1);
 });

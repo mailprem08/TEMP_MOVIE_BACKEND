@@ -12,3 +12,10 @@
 .source-controls{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .source-controls .btn{min-height:34px;padding:7px 10px;font-size:12px}
 .field input[readonly],.field select:disabled{opacity:.7}
+.inline-mapping{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+.inline-mapping h3{margin:0 0 12px;color:var(--text)}
+.inline-mapping h4{font-size:13px;margin:16px 0 8px;color:var(--muted)}
+.inline-mapping .base-tools{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:-4px}
+.inline-mapping .base-tools .btn{min-height:32px;padding:5px 10px;font-size:12px}
+.inline-mapping input[readonly]{opacity:.75}
+.source-item .form-grid>*{min-width:0}

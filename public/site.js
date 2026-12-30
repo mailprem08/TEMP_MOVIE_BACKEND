@@ -131,10 +131,14 @@ async function manage() {
   function markMaps(){for(const el of $('mappingList').children)el.classList.toggle('active',el.dataset.id===currentMap);}
   function renumberSources() {
     const cards=[...$('sources').children];
+    let mappingNumber=BigInt((nextIds.mapping || 'iDen-001').slice(5));
     cards.forEach((card,i)=>{
       const n=i+1;
       card.querySelector('[data-key="sourceId"]').value=n;
       card.querySelector('.source-number').textContent='Source '+n;
+      if (card._identityInput) {
+        card._identityInput.value=card._selectedIdentity || 'iDen-'+(mappingNumber++).toString().padStart(3,'0');
+      }
       card.querySelector('.move-up').disabled=i===0;
       card.querySelector('.move-down').disabled=i===cards.length-1;
       const label=card.querySelector('[data-key="serverNameCustom"]');
@@ -163,8 +167,7 @@ async function manage() {
       field('Source ID (Auto)','sourceId',idx,{type:'number',min:1,required:true,readOnly:true}),
       field('Priority','Priority',source.Priority??source.priority??nextPriority,{type:'number',min:0,required:true}),
       serverLabel,types,
-      field('Source URL','masterUrl',source.masterUrl||source.embedUrl||source.src||'',{type:'url'}),
-      field('IdentityKey','IdentityKey',source.IdentityKey||'')
+      field('Video Source URL','masterUrl',source.masterUrl||source.embedUrl||source.src||'',{type:'url'})
     );
     const check=node('label','inline');const box=node('input');box.type='checkbox';box.dataset.key='isScrapable';box.checked=!!source.isScrapable;check.append(box,node('span','','Live scraper'));grid.append(check);
     function updateTypes(value) {
@@ -181,10 +184,100 @@ async function manage() {
       select.value=choices.includes(value)?value:'hls';
     }
     updateTypes(existing);box.addEventListener('change',()=>updateTypes(select.value));
-    card.append(head,grid);$('sources').append(card);renumberSources();
+    const urlInput=grid.querySelector('[data-key="masterUrl"]');
+    urlInput.parentElement.classList.add('wide');
+    const config=node('section','inline-mapping');
+    config.append(node('h3','','Source Mapping'));
+    const mappingGrid=node('div','form-grid');
+    let saved=source.IdentityKey && mappings[source.IdentityKey];
+    card._selectedIdentity=source.IdentityKey||'';
+    const mappingChoice=field('Use an existing mapping (optional)','mappingChoice','',{select:['',...Object.keys(mappings)]});
+    mappingChoice.classList.add('wide');
+    const choice=mappingChoice.querySelector('select');delete choice.dataset.key;
+    choice.options[0].textContent='Generate a new IdentityKey';
+    if(card._selectedIdentity&&!Object.hasOwn(mappings,card._selectedIdentity)){
+      const el=node('option','',card._selectedIdentity+' (legacy)');el.value=card._selectedIdentity;choice.append(el);
+    }
+    choice.value=card._selectedIdentity;
+    const originOf=value=>{try{const u=new URL(value.trim());return ['http:','https:'].includes(u.protocol)?u.origin:'';}catch{return '';}};
+    const identity=field('Identity key (Auto)','IdentityKeyPreview',source.IdentityKey||'',{readOnly:true});
+    card._identityInput=identity.querySelector('input');
+    delete card._identityInput.dataset.key;
+    const baseField=field('Base URL','mappingBase',saved?.baseUrl||originOf(urlInput.value),{type:'url'});
+    const base=baseField.querySelector('input');
+    delete base.dataset.key;
+    const baseOrigin=originOf(urlInput.value);
+    let autoBase=!saved?.baseUrl || saved.baseUrl===baseOrigin || saved.baseUrl===baseOrigin+'/';
+    base.addEventListener('input',()=>{autoBase=false;});
+    urlInput.addEventListener('input',()=>{if(autoBase)base.value=originOf(urlInput.value);});
+    const baseTools=node('div','base-tools wide');
+    baseTools.append(node('small','muted','Defaults to the video URL domain. You can edit it.'),btn('Use source domain','btn',()=>{autoBase=true;base.value=originOf(urlInput.value);}));
+    mappingGrid.append(mappingChoice,identity,baseField,baseTools);
+    const standard=['Referer','Origin','Cookie'];
+    const inputs=Object.create(null);
+    for(const header of standard){
+      const actual=Object.keys(saved||{}).find(k=>k.toLowerCase()===header.toLowerCase());
+      const f=field(header,header,actual?saved[actual]:'');
+      const input=f.querySelector('input');delete input.dataset.key;input.placeholder='Optional';
+      if(header==='Cookie')f.classList.add('wide');
+      inputs[header]=input;mappingGrid.append(f);
+    }
+    config.append(mappingGrid,node('h4','','Custom fields'));
+    const custom=node('div','custom-headers');
+    for(const [key,value] of Object.entries(saved||{})){
+      if(!['baseurl','referer','origin','cookie'].includes(key.toLowerCase()))addHeader(key,value,custom);
+    }
+    const hint=node('p','muted',protectedReads?'Private headers are available to authenticated internal clients.':allowPublicTestHeaders?'Public test mode: use synthetic values only.':'Private header values require authenticated internal API access.');
+    config.append(custom,btn('＋ Add custom field','btn',()=>addHeader('','',custom)),hint);
+    card._mappingConfig=()=>collectHeaders(base.value,custom,Object.fromEntries(standard.map(k=>[k,inputs[k].value])));
+    const loadConfig=(loaded)=>{
+      saved=loaded;
+      const origin=originOf(urlInput.value);
+      base.value=loaded?.baseUrl||origin;
+      autoBase=!loaded?.baseUrl||loaded.baseUrl===origin||loaded.baseUrl===origin+'/';
+      for(const key of standard){
+        const actual=Object.keys(loaded||{}).find(k=>k.toLowerCase()===key.toLowerCase());
+        inputs[key].value=actual?loaded[actual]:'';
+      }
+      custom.replaceChildren();
+      for(const [key,value] of Object.entries(loaded||{}))if(!['baseurl','referer','origin','cookie'].includes(key.toLowerCase()))addHeader(key,value,custom);
+      card._initialConfig=JSON.stringify(card._mappingConfig());
+      card._hasSavedMapping=!!loaded;
+    };
+    card._initialConfig=JSON.stringify(card._mappingConfig());
+    card._hasSavedMapping=!!saved;
+    choice.addEventListener('change',()=>{
+      card._selectedIdentity=choice.value;
+      loadConfig(mappings[choice.value]);renumberSources();
+    });
+    // A mapping saved from the separate tab updates an untouched inline draft.
+    // If the user has edited the inline mapping, keep their draft until Save.
+    card._refreshMappingChoices=()=>{
+      const selected=card._selectedIdentity;
+      choice.replaceChildren();
+      const auto=node('option','','Generate a new IdentityKey');auto.value='';choice.append(auto);
+      for(const key of Object.keys(mappings)){const opt=node('option','',key);opt.value=key;choice.append(opt);}
+      if(selected&&!Object.hasOwn(mappings,selected)){const opt=node('option','',selected+' (legacy)');opt.value=selected;choice.append(opt);}
+      choice.value=selected;
+      if(selected){
+        try{if(JSON.stringify(card._mappingConfig())===card._initialConfig)loadConfig(mappings[selected]);}catch{}
+      }
+    };
+    card.append(head,grid,config);$('sources').append(card);renumberSources();
   }
-  function addHeader(key='',value=''){
-    const row=node('div','header-row'),name=node('input'),val=node('input');name.placeholder='Header name';name.value=key;name.ariaLabel='Header name';val.placeholder='Value (empty = omitted)';val.value=value;val.ariaLabel='Header value';row.append(name,val,btn('×','btn danger',()=>row.remove()));$('headers').append(row);
+  function addHeader(key='',value='',container=$('headers')){
+    const row=node('div','header-row'),name=node('input'),val=node('input');name.placeholder='Header name';name.value=key;name.ariaLabel='Header name';val.placeholder='Value (empty = omitted)';val.value=value;val.ariaLabel='Header value';row.append(name,val,btn('×','btn danger',()=>row.remove()));container.append(row);
+  }
+  function collectHeaders(base,container,defaults={}){
+    const data=Object.assign(Object.create(null),{baseUrl:base.trim()},defaults);
+    const seen=new Set(Object.keys(data).map(k=>k.toLowerCase()));
+    for(const row of container.children){
+      const [key,value]=row.querySelectorAll('input');const k=key.value.trim();
+      if(!k){if(value.value.trim())throw Error('Enter a name for every header.');continue;}
+      if(seen.has(k.toLowerCase()))throw Error('Duplicate header: '+k);
+      seen.add(k.toLowerCase());data[k]=value.value;
+    }
+    return data;
   }
   function mapSelect(id){
     currentMap=id; const m=mappings[id]||{baseUrl:'',Referer:'',Origin:'',Cookie:''};$('mapId').value=id||'';$('mapId').readOnly=!!id;$('mapBase').value=m.baseUrl||'';$('mappingFormTitle').textContent=id?'Edit '+id:'New mapping';$('headers').replaceChildren();Object.entries(m).filter(([k])=>k!=='baseUrl').forEach(([k,v])=>addHeader(k,v));$('deleteMapping').hidden=!id;markMaps();
@@ -199,6 +292,8 @@ async function manage() {
   }
   async function reload(){
     const [m,s]=await Promise.all([request('/movies'),request('/mappings')]);movies=m.data;nextIds=m.nextIds;mappings=s.data;protectedReads=s.protectedReads;allowPublicTestHeaders=s.allowPublicTestHeaders;renderLists();
+    for(const card of $('sources').children)card._refreshMappingChoices?.();
+    renumberSources();
   }
   const refreshText = r => 'JSON saved.\n'+r.map(x=>x.service+': '+(x.ok?'refreshed':x.message)).join('\n');
   async function run(message,work){
@@ -217,19 +312,26 @@ async function manage() {
   $('movieForm').onsubmit=e=>{
     e.preventDefault();const id=composeVideoId();
     if(!id){status('Enter a valid episode number if creating a series.','error');return;}
-    const sources=[...$('sources').children].map(card=>{const s={...card._source,embedUrl:''};card.querySelectorAll('[data-key]').forEach(x=>s[x.dataset.key]=x.type==='checkbox'?x.checked:x.type==='number'?Number(x.value):x.value.trim());return s;});
-    run('Saving movie…',async()=>{
+    run('Saving movie and mappings, then refreshing both server caches…',async()=>{
+      const sources=[...$('sources').children].map(card=>{
+        const config=card._mappingConfig();
+        const s={...card._source,embedUrl:'',IdentityKey:card._selectedIdentity||''};
+        // Reusing an unchanged saved mapping preserves the latest standalone edits.
+        if(!card._selectedIdentity||!card._hasSavedMapping||JSON.stringify(config)!==card._initialConfig)s.sourceMapping=config;
+        else delete s.sourceMapping;
+        card.querySelectorAll('[data-key]').forEach(x=>s[x.dataset.key]=x.type==='checkbox'?x.checked:x.type==='number'?Number(x.value):x.value.trim());return s;
+      });
       const body={mediaType:$('mediaType').value,episode:$('episode').value,title:$('mtitle').value,year:$('myear').value,poster:$('mposter').value,description:$('mdesc').value,sources};
       if(existingSeries)body.seriesBase=existingSeries;
       const r=await request(currentMovie?'/movies/'+encodeURIComponent(currentMovie):'/movies',{method:currentMovie?'PUT':'POST',body:JSON.stringify(body)});
-      await reload();movieSelect(r.data.id);status('Saved '+r.data.id+' successfully.','success');
+      await reload();movieSelect(r.data.id);
+      status('Saved '+r.data.id+' and its source mappings.\n'+refreshText(r.refresh),r.refresh.every(x=>x.ok)?'success':'error');
     });
   };
-  $('deleteMovie').onclick=()=>{const id=currentMovie;if(!id||!confirm('Delete '+id+'?'))return;run('Deleting movie…',async()=>{await request('/movies/'+encodeURIComponent(id),{method:'DELETE'});await reload();movieSelect(null);status('Movie deleted.','success');});};
+  $('deleteMovie').onclick=()=>{const id=currentMovie;if(!id||!confirm('Delete '+id+'?'))return;run('Deleting movie…',async()=>{const r=await request('/movies/'+encodeURIComponent(id),{method:'DELETE'});await reload();movieSelect(null);status('Movie deleted. Source mappings retained.\n'+refreshText(r.refresh),r.refresh.every(x=>x.ok)?'success':'error');});};
   $('mappingForm').onsubmit=e=>{
     e.preventDefault();const id=$('mapId').value.trim();if(!currentMap&&mappings[id]&&!confirm('Replace existing mapping '+id+'?'))return;
-    const data=Object.create(null);data.baseUrl=$('mapBase').value.trim();const seen=new Set(['baseurl']);
-    for(const row of $('headers').children){const [key,value]=row.querySelectorAll('input');const k=key.value.trim();if(!k){if(value.value.trim()){status('Enter a name for every header.','error');return;}continue;}if(seen.has(k.toLowerCase())){status('Duplicate header: '+k,'error');return;}seen.add(k.toLowerCase());data[k]=value.value;}
+    let data;try{data=collectHeaders($('mapBase').value,$('headers'));}catch(e){status(e.message,'error');return;}
     run('Saving mapping and refreshing both servers…',async()=>{const r=await request('/mappings/'+encodeURIComponent(id),{method:'PUT',body:JSON.stringify(data)});await reload();mapSelect(id);status(refreshText(r.refresh),r.refresh.every(x=>x.ok)?'success':'error');});
   };
   $('deleteMapping').onclick=()=>{const id=currentMap;if(!id||!confirm('Delete '+id+'?'))return;run('Deleting mapping and refreshing both servers…',async()=>{const r=await request('/mappings/'+encodeURIComponent(id),{method:'DELETE'});await reload();mapSelect(null);status(refreshText(r.refresh),r.refresh.every(x=>x.ok)?'success':'error');});};
